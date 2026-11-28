@@ -295,3 +295,62 @@ def test_check_kani_version_rejects_empty_version_file(tmp_path: Path) -> None:
 
     with pytest.raises(ProverToolError, match="is empty"):
         check_kani_version(KaniCheckOptions(paths=KaniPaths(repo_root=tmp_path)))
+
+
+def test_install_kani_compile_route_accepts_the_measured_068_output(
+    tmp_path: Path,
+    cmd_mox: CmdMox,
+) -> None:
+    """The compile route parses the two-line 0.68.0 version response."""
+    version_file = tmp_path / "tools" / "kani" / "VERSION"
+    version_file.parent.mkdir(parents=True)
+    version_file.write_text("0.68.0\n", encoding="utf-8")
+
+    def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
+        """Answer the version probe with the measured 0.68.0 shape."""
+        if invocation.args == ["kani", "--version"]:
+            return (
+                "Kani Rust Verifier 0.68.0 (cargo plugin)\nCBMC 6.11.0\n",
+                "",
+                0,
+            )
+        return ("", "", 0)
+
+    cmd_mox.stub("cargo").runs(cargo_handler)
+
+    lines = install_kani(
+        KaniInstallOptions(
+            paths=KaniPaths(repo_root=tmp_path),
+            should_compile=True,
+        ),
+    )
+
+    assert lines[-1] == "Kani Rust Verifier 0.68.0 (cargo plugin)\nCBMC 6.11.0", (
+        "the measured multi-line output should be reported verbatim"
+    )
+
+
+def test_install_kani_compile_route_rejects_a_version_mismatch(
+    tmp_path: Path,
+    cmd_mox: CmdMox,
+) -> None:
+    """A compile-route install must report the selected release version."""
+    version_file = tmp_path / "tools" / "kani" / "VERSION"
+    version_file.parent.mkdir(parents=True)
+    version_file.write_text("0.68.0\n", encoding="utf-8")
+
+    def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
+        """Answer the version probe with a different release."""
+        if invocation.args == ["kani", "--version"]:
+            return ("cargo-kani 0.67.0\n", "", 0)
+        return ("", "", 0)
+
+    cmd_mox.stub("cargo").runs(cargo_handler)
+
+    with pytest.raises(ProverToolError, match=r"expected 0.68.0, found 0.67.0"):
+        install_kani(
+            KaniInstallOptions(
+                paths=KaniPaths(repo_root=tmp_path),
+                should_compile=True,
+            ),
+        )

@@ -26,13 +26,36 @@ from rust_prover_tools.observability import log_event
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
+    from rust_prover_tools.downloads import PinnedAsset
+
 __all__ = ("extract_frontend",)
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def extract_frontend(archive_path: Path, install_dir: Path) -> int:
-    """Extract the two Kani frontend executables and return the bytes written."""
+def extract_frontend(
+    archive_path: Path,
+    install_dir: Path,
+    *,
+    asset: PinnedAsset = KANI_FRONTEND_ASSET,
+) -> int:
+    """Extract the two Kani frontend executables and return the bytes written.
+
+    Parameters
+    ----------
+    archive_path : Path
+        Verified frontend archive.
+    install_dir : Path
+        Directory that receives `cargo-kani` and `kani`.
+    asset : PinnedAsset
+        The selected release's frontend asset, used to name the completion
+        event. Defaults to the legacy 0.67.0 Linux x86_64 archive.
+
+    Returns
+    -------
+    int
+        Number of bytes written for both executables.
+    """
     pending: list[tuple[Path, Path]] = []
     try:
         written = _extract_members(archive_path, install_dir, pending)
@@ -45,7 +68,7 @@ def extract_frontend(archive_path: Path, install_dir: Path) -> int:
     log_event(
         _LOGGER,
         "kani.extract.complete",
-        asset=KANI_FRONTEND_ASSET.name,
+        asset=asset.name,
         members=len(KANI_FRONTEND_MEMBERS),
         bytes=written,
     )

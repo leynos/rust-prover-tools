@@ -14,7 +14,15 @@ import pytest
 from rust_prover_tools import kani_archive, kani_binary, platforms
 from rust_prover_tools.binary_assets import (
     KANI_BUNDLE_ASSET,
+    KANI_BUNDLE_MAX_BYTES,
     KANI_FRONTEND_ASSET,
+    KANI_FRONTEND_MAX_BYTES,
+    KANI_PREBUILT_RELEASES,
+    KANI_TARGET,
+    PREBUILT_KANI_VERSION,
+    PREBUILT_KANI_VERSIONS,
+    KaniPrebuiltRelease,
+    kani_prebuilt_release,
 )
 from rust_prover_tools.errors import ProverToolError
 from rust_prover_tools.kani import KaniInstallOptions, KaniPaths, install_kani
@@ -37,6 +45,73 @@ pytest_plugins = ("cmd_mox.pytest_plugin",)
 # unsupported-host test overrides the fixture's platform attributes itself.
 pytestmark = pytest.mark.usefixtures("linux_x86_64_host")
 
+_RELEASES = tuple(KANI_PREBUILT_RELEASES.values())
+
+#: Host spellings that select each qualified target.
+_HOSTS: dict[str, tuple[str, str]] = {
+    "x86_64-unknown-linux-gnu": ("Linux", "x86_64"),
+    "aarch64-unknown-linux-gnu": ("Linux", "aarch64"),
+    "x86_64-apple-darwin": ("Darwin", "x86_64"),
+    "aarch64-apple-darwin": ("Darwin", "arm64"),
+}
+
+#: The publisher digests captured from the GitHub release-asset records.
+_PUBLISHED_DIGESTS: dict[tuple[str, str], tuple[str, str]] = {
+    ("0.67.0", "x86_64-unknown-linux-gnu"): (
+        "ed2bafc239b834e14c6b66fc4838e342e3bc0b814e548e72ea30e84f83dc0974",
+        "3b5f7afd3b51603ee720db7bc1bc4fe46b5a4f5d36daad9939c4b4c658b51ac0",
+    ),
+    ("0.67.0", "aarch64-unknown-linux-gnu"): (
+        "bbc9e39f8cbbef694c38a9cfb56f8afad0533e2135236c163f5f11412e65e698",
+        "974128f44dd43618a06d21e5fe6d9ff67188de5986fe0bc57b534b0e4639efb9",
+    ),
+    ("0.67.0", "x86_64-apple-darwin"): (
+        "31f8aae6ff3483e02ceba420f6c557b6ca16c5ccd46fd9d0fde16fa08a18b56d",
+        "e394c3d940ed9df4f67ef5388c5612f1bf63e671670b193844d6b59c92544bc9",
+    ),
+    ("0.67.0", "aarch64-apple-darwin"): (
+        "316061b92334895190ff5426f5526c866b080cca08b40f641b0b91a17688f352",
+        "7fd0b71130aa37bd1e346eba675aad09e9b66e4b383f707fc657330ceb29eeec",
+    ),
+    ("0.68.0", "x86_64-unknown-linux-gnu"): (
+        "26d0c41bc091bfbfe64064659143d97cf14e374e0cc8638dc35f6fb082c5494d",
+        "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3",
+    ),
+    ("0.68.0", "aarch64-unknown-linux-gnu"): (
+        "ed1c68675529611ffd97c3e7f97dd0817bf691c20d8a6dd6028df2317c1e6024",
+        "0042d2688bf1550270def4a79c96aaeea138631818cb4ab5480120f2d51a942c",
+    ),
+    ("0.68.0", "x86_64-apple-darwin"): (
+        "30adf9759cea5ac68e3a183122d3f193d193b4245cf96626ff54f342578f13fa",
+        "b1367f694c1350abcae133701f78b3be3fd6e9beb66681a22ea0bcac0cc34808",
+    ),
+    ("0.68.0", "aarch64-apple-darwin"): (
+        "647ab2ca6692adbc450cd9c80ee1001acfbf745411ed7d91b0fff7dd3c38db38",
+        "a5d39a5d5e748253a553aa62f295c6c397287927a28e5e32691d7ff2eda0c398",
+    ),
+}
+
+
+def release_id(release: KaniPrebuiltRelease) -> str:
+    """Return a stable test identifier for one registry entry."""
+    return f"{release.version}-{release.target}"
+
+
+def select_release_host(
+    release: KaniPrebuiltRelease, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Make platform detection report the host for a registry entry."""
+    system, machine = _HOSTS[release.target]
+    monkeypatch.setattr(platforms.platform, "system", lambda: system)
+    monkeypatch.setattr(platforms.platform, "machine", lambda: machine)
+
+
+def verify_output(release: KaniPrebuiltRelease) -> str:
+    """Return the measured `cargo kani --version` output for a release."""
+    if release.version == "0.68.0":
+        return f"Kani Rust Verifier {release.version} (cargo plugin)\nCBMC 6.11.0\n"
+    return f"cargo-kani {release.version}\n"
+
 
 def write_tar(path: Path, members: dict[str, bytes]) -> Path:
     """Write a gzip-compressed tar archive with executable members."""
@@ -53,11 +128,14 @@ def stub_downloads(
     monkeypatch: pytest.MonkeyPatch,
     frontend: Path,
     bundle: Path,
+    release: KaniPrebuiltRelease | None = None,
 ) -> None:
     """Replace verified downloads with pre-built local archives."""
+    selected = release or kani_prebuilt_release(PREBUILT_KANI_VERSION, KANI_TARGET)
+    assert selected is not None, "the legacy release must stay registered"
     paths = {
-        KANI_FRONTEND_ASSET.name: frontend,
-        KANI_BUNDLE_ASSET.name: bundle,
+        selected.frontend.name: frontend,
+        selected.bundle.name: bundle,
     }
 
     def fake_download(asset: PinnedAsset, destination: Path) -> Path:
@@ -91,15 +169,18 @@ def binary_options(
     )
 
 
+@pytest.mark.parametrize("release", _RELEASES, ids=release_id)
 def test_install_kani_binary_extracts_and_sets_up(
     tmp_path: Path,
     cmd_mox: CmdMox,
     monkeypatch: pytest.MonkeyPatch,
+    release: KaniPrebuiltRelease,
 ) -> None:
-    """The default route installs verified binaries and runs setup."""
+    """Every registry entry installs its verified binaries and runs setup."""
+    select_release_host(release, monkeypatch)
     version_file = tmp_path / "tools" / "kani" / "VERSION"
     version_file.parent.mkdir(parents=True)
-    version_file.write_text("0.67.0\n", encoding="utf-8")
+    version_file.write_text(f"{release.version}\n", encoding="utf-8")
     frontend = write_tar(
         tmp_path / "frontend.tar.gz",
         {"cargo-kani": b"cargo-kani", "kani": b"kani"},
@@ -108,12 +189,12 @@ def test_install_kani_binary_extracts_and_sets_up(
     bundle.write_bytes(b"bundle")
     install_dir = tmp_path / "bin"
     cache_dir = tmp_path / "cache"
-    stub_downloads(monkeypatch, frontend, bundle)
+    stub_downloads(monkeypatch, frontend, bundle, release)
 
     def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
-        """Answer the version probe with 0.67.0 and succeed for other cargo calls."""
+        """Answer the version probe with the selected release and succeed otherwise."""
         if invocation.args == ["kani", "--version"]:
-            return ("kani 0.67.0\n", "", 0)
+            return (verify_output(release), "", 0)
         return ("", "", 0)
 
     cmd_mox.stub("cargo").runs(cargo_handler)
@@ -127,11 +208,11 @@ def test_install_kani_binary_extracts_and_sets_up(
     )
 
     assert lines == (
-        f"Installing Kani 0.67.0 prebuilt binaries from {version_file}.",
-        f"Extracting Kani 0.67.0 binaries into {install_dir}.",
-        "Running cargo kani setup for Kani 0.67.0.",
+        f"Installing Kani {release.version} prebuilt binaries from {version_file}.",
+        f"Extracting Kani {release.version} binaries into {install_dir}.",
+        f"Running cargo kani setup for Kani {release.version}.",
         "Verifying cargo kani is callable.",
-        "kani 0.67.0",
+        verify_output(release).strip(),
     ), "the installer should report each completed step"
     assert [call.args for call in cmd_mox.journal] == [
         ["kani", "setup", "--use-local-bundle", str(bundle)],
@@ -185,7 +266,7 @@ def test_install_kani_binary_rejects_an_unpinned_version(
     tmp_path: Path,
 ) -> None:
     """A version without a pinned prebuilt manifest points at --compile."""
-    with pytest.raises(ProverToolError, match=r"--compile"):
+    with pytest.raises(ProverToolError, match=r"--compile") as excinfo:
         install_kani(
             KaniInstallOptions(
                 paths=KaniPaths(repo_root=tmp_path),
@@ -193,16 +274,20 @@ def test_install_kani_binary_rejects_an_unpinned_version(
             ),
         )
 
+    assert "0.67.0, 0.68.0" in str(excinfo.value), (
+        "the error should list every qualified prebuilt release"
+    )
+
 
 def test_install_kani_binary_rejects_unsupported_hosts(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The prebuilt route names the host and the compile fallback."""
-    monkeypatch.setattr(platforms.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(platforms.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(platforms.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(platforms.platform, "machine", lambda: "x86_64")
 
-    with pytest.raises(ProverToolError, match="Linux x86_64") as excinfo:
+    with pytest.raises(ProverToolError, match="Windows x86_64") as excinfo:
         install_kani_binary(
             KaniBinaryInstallOptions(
                 repo_root=tmp_path,
@@ -214,6 +299,100 @@ def test_install_kani_binary_rejects_unsupported_hosts(
     assert "--compile" in str(excinfo.value), (
         "the host error should point at the compile fallback"
     )
+
+
+@pytest.mark.parametrize(
+    ("system", "machine", "expected"),
+    [
+        ("Linux", "x86_64", "x86_64-unknown-linux-gnu"),
+        ("Linux", "AMD64", "x86_64-unknown-linux-gnu"),
+        ("Linux", "aarch64", "aarch64-unknown-linux-gnu"),
+        ("Linux", "arm64", "aarch64-unknown-linux-gnu"),
+        ("Darwin", "x86_64", "x86_64-apple-darwin"),
+        ("Darwin", "arm64", "aarch64-apple-darwin"),
+        ("Darwin", "AARCH64", "aarch64-apple-darwin"),
+    ],
+)
+def test_kani_target_maps_qualified_hosts(
+    monkeypatch: pytest.MonkeyPatch,
+    system: str,
+    machine: str,
+    expected: str,
+) -> None:
+    """Qualified host spellings select their registered target triple."""
+    monkeypatch.setattr(platforms.platform, "system", lambda: system)
+    monkeypatch.setattr(platforms.platform, "machine", lambda: machine)
+
+    assert platforms.kani_target() == expected
+
+
+@pytest.mark.parametrize(
+    ("system", "machine"),
+    [("Windows", "x86_64"), ("Linux", "riscv64"), ("FreeBSD", "amd64")],
+)
+def test_kani_target_rejects_unqualified_hosts(
+    monkeypatch: pytest.MonkeyPatch,
+    system: str,
+    machine: str,
+) -> None:
+    """A host without a complete registry entry has no selected target."""
+    monkeypatch.setattr(platforms.platform, "system", lambda: system)
+    monkeypatch.setattr(platforms.platform, "machine", lambda: machine)
+
+    assert platforms.kani_target() is None
+
+
+def test_legacy_aliases_select_the_original_release() -> None:
+    """The pre-registry exports still name the 0.67.0 Linux x86_64 assets."""
+    release = kani_prebuilt_release(PREBUILT_KANI_VERSION, KANI_TARGET)
+
+    assert release is not None, "the legacy release must remain registered"
+    assert PREBUILT_KANI_VERSION == "0.67.0"
+    assert KANI_TARGET == "x86_64-unknown-linux-gnu"
+    assert KANI_FRONTEND_ASSET is release.frontend
+    assert KANI_BUNDLE_ASSET is release.bundle
+    assert PREBUILT_KANI_VERSIONS == ("0.67.0", "0.68.0")
+
+
+def test_prebuilt_versions_match_the_registry() -> None:
+    """Every advertised version has at least one complete target entry."""
+    registered = tuple(dict.fromkeys(release.version for release in _RELEASES))
+
+    assert registered == PREBUILT_KANI_VERSIONS
+
+
+def test_every_prebuilt_release_is_structurally_complete() -> None:
+    """Each registry entry names both assets and stays inside its ceilings."""
+    for release in _RELEASES:
+        assert release.frontend.name == (
+            f"kani-verifier-{release.version}-{release.target}.tar.gz"
+        )
+        assert release.bundle.name == f"kani-{release.version}-{release.target}.tar.gz"
+        assert release.frontend.url.endswith(
+            f"/kani-verifier-{release.version}/{release.frontend.name}"
+        )
+        assert release.bundle.url.endswith(
+            f"/kani-{release.version}/{release.bundle.name}"
+        )
+        assert release.frontend.sha256 != release.bundle.sha256
+        frontend_digest, bundle_digest = _PUBLISHED_DIGESTS[
+            release.version, release.target
+        ]
+        assert release.frontend.sha256 == frontend_digest
+        assert release.bundle.sha256 == bundle_digest
+        assert release.frontend.max_bytes == KANI_FRONTEND_MAX_BYTES
+        assert release.bundle.max_bytes == KANI_BUNDLE_MAX_BYTES
+
+
+def test_published_digests_match_the_registry() -> None:
+    """The registry carries every publisher digest without a target swap."""
+    assert set(_PUBLISHED_DIGESTS) == set(KANI_PREBUILT_RELEASES)
+
+
+def test_lookup_requires_both_version_and_target() -> None:
+    """A partial version or target match is not a qualified release."""
+    assert kani_prebuilt_release("0.68.0", "mips64-unknown-linux-gnu") is None
+    assert kani_prebuilt_release("0.69.0", "x86_64-unknown-linux-gnu") is None
 
 
 def test_extract_frontend_rejects_a_missing_member(
@@ -589,11 +768,15 @@ def test_default_install_dir_honours_cargo_home(
     )
 
 
-def kani_options(tmp_path: Path) -> KaniBinaryInstallOptions:
+def kani_options(
+    tmp_path: Path,
+    *,
+    version: str = PREBUILT_KANI_VERSION,
+) -> KaniBinaryInstallOptions:
     """Return options selecting the prebuilt route with explicit paths."""
     return KaniBinaryInstallOptions(
         repo_root=tmp_path,
-        version="0.67.0",
+        version=version,
         version_file=tmp_path / "VERSION",
         install_dir=tmp_path / "bin",
         cache_dir=tmp_path / "cache",
@@ -609,16 +792,25 @@ def test_install_kani_binary_reports_each_boundary_event(
     """A successful install records extraction, setup, verification, and totals."""
     caplog.set_level(logging.DEBUG, logger="rust_prover_tools.kani_binary")
     caplog.set_level(logging.DEBUG, logger="rust_prover_tools.kani_archive")
+    release = kani_prebuilt_release("0.68.0", KANI_TARGET)
+    assert release is not None, "the measured release must stay registered"
     frontend = write_tar(
         tmp_path / "frontend.tar.gz",
         {"cargo-kani": b"cargo-kani", "kani": b"kani"},
     )
     bundle = tmp_path / "bundle.tar.gz"
     bundle.write_bytes(b"bundle")
-    stub_downloads(monkeypatch, frontend, bundle)
-    cmd_mox.stub("cargo").runs(lambda invocation: ("", "", 0))
+    stub_downloads(monkeypatch, frontend, bundle, release)
 
-    install_kani_binary(kani_options(tmp_path))
+    def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
+        """Answer the version probe with the selected release and succeed otherwise."""
+        if invocation.args == ["kani", "--version"]:
+            return (verify_output(release), "", 0)
+        return ("", "", 0)
+
+    cmd_mox.stub("cargo").runs(cargo_handler)
+
+    install_kani_binary(kani_options(tmp_path, version=release.version))
 
     events = events_from(caplog)
     assert [event["event"] for event in events] == [
@@ -629,14 +821,14 @@ def test_install_kani_binary_reports_each_boundary_event(
         "kani.install.complete",
     ], "each install boundary should record one event in order"
     extract = events[1]
-    assert extract["asset"] == KANI_FRONTEND_ASSET.name, "extraction names the frontend"
+    assert extract["asset"] == release.frontend.name, "extraction names the frontend"
     assert extract["members"] == 2, "extraction reports both members"
     assert extract["bytes"] == len(b"cargo-kani") + len(b"kani"), (
         "extraction reports the bytes written"
     )
-    assert events[2]["asset"] == KANI_BUNDLE_ASSET.name, "setup names the bundle"
+    assert events[2]["asset"] == release.bundle.name, "setup names the bundle"
     complete = events[4]
-    assert complete["version"] == "0.67.0", "completion reports the version"
+    assert complete["version"] == release.version, "completion reports the version"
     assert complete["bytes"] == len(b"cargo-kani") + len(b"kani"), (
         "completion reports the bytes written"
     )
@@ -748,3 +940,98 @@ def test_install_kani_binary_reports_a_verify_failure_event(
         "event": "kani.install.failed",
         "reason": "verify",
     }, "a verification failure must not be reported as a setup failure"
+
+
+@pytest.mark.parametrize(
+    ("selected", "reported", "output"),
+    [
+        (
+            "0.68.0",
+            "0.67.0",
+            "cargo-kani 0.67.0\n",
+        ),
+        (
+            "0.67.0",
+            "0.68.0",
+            "Kani Rust Verifier 0.68.0 (cargo plugin)\nCBMC 6.11.0\n",
+        ),
+    ],
+)
+def test_install_kani_binary_rejects_a_verifier_version_mismatch(
+    tmp_path: Path,
+    cmd_mox: CmdMox,
+    monkeypatch: pytest.MonkeyPatch,
+    selected: str,
+    reported: str,
+    output: str,
+) -> None:
+    """A post-install probe must report the selected release, not another one."""
+    release = kani_prebuilt_release(selected, KANI_TARGET)
+    assert release is not None, "the selected release must stay registered"
+    version_file = tmp_path / "tools" / "kani" / "VERSION"
+    version_file.parent.mkdir(parents=True)
+    version_file.write_text(f"{selected}\n", encoding="utf-8")
+    frontend = write_tar(
+        tmp_path / "frontend.tar.gz",
+        {"cargo-kani": b"cargo-kani", "kani": b"kani"},
+    )
+    bundle = tmp_path / "bundle.tar.gz"
+    bundle.write_bytes(b"bundle")
+    stub_downloads(monkeypatch, frontend, bundle, release)
+
+    def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
+        """Report a different release from the version probe."""
+        if invocation.args == ["kani", "--version"]:
+            return (output, "", 0)
+        return ("", "", 0)
+
+    cmd_mox.stub("cargo").runs(cargo_handler)
+
+    with pytest.raises(
+        ProverToolError,
+        match=rf"expected {selected}, found {reported}",
+    ):
+        install_kani(
+            binary_options(
+                tmp_path,
+                install_dir=tmp_path / "bin",
+                cache_dir=tmp_path / "cache",
+            )
+        )
+
+
+def test_install_kani_binary_rejects_an_unparseable_verifier_output(
+    tmp_path: Path,
+    cmd_mox: CmdMox,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A callable verifier that prints no semantic version cannot be qualified."""
+    release = kani_prebuilt_release("0.68.0", KANI_TARGET)
+    assert release is not None, "the measured release must stay registered"
+    version_file = tmp_path / "tools" / "kani" / "VERSION"
+    version_file.parent.mkdir(parents=True)
+    version_file.write_text("0.68.0\n", encoding="utf-8")
+    frontend = write_tar(
+        tmp_path / "frontend.tar.gz",
+        {"cargo-kani": b"cargo-kani", "kani": b"kani"},
+    )
+    bundle = tmp_path / "bundle.tar.gz"
+    bundle.write_bytes(b"bundle")
+    stub_downloads(monkeypatch, frontend, bundle, release)
+
+    def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
+        """Answer the version probe with output that carries no version."""
+        if invocation.args == ["kani", "--version"]:
+            return ("kani is available\n", "", 0)
+        return ("", "", 0)
+
+    cmd_mox.stub("cargo").runs(cargo_handler)
+
+    with pytest.raises(ProverToolError, match="could not parse Kani version"):
+        install_kani(
+            binary_options(
+                tmp_path,
+                install_dir=tmp_path / "bin",
+                cache_dir=tmp_path / "cache",
+            )
+        )

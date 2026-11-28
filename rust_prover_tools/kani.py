@@ -215,6 +215,13 @@ def _install_kani_from_source(
     if options.should_verify:
         lines.append("Verifying cargo kani is callable.")
         result = run_checked(CommandSpec(("cargo", "kani", "--version")))
+        actual = parse_tool_version(result.stdout + result.stderr, tool_name="Kani")
+        if actual != version:
+            msg = (
+                "installed Kani version does not match the selected release: "
+                f"expected {version}, found {actual}"
+            )
+            raise ProverToolError(msg)
         verifier_output = result.stdout.strip()
         if verifier_output:
             lines.append(verifier_output)
