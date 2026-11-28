@@ -92,6 +92,22 @@ def test_parse_tool_version_rejects_a_suffixed_version(reported: str) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "output",
+    [
+        "Kani verifier [0.68.0]\n",
+        "Kani verifier (0.68.0),\n",
+        "Kani verifier {0.68.0}\n",
+        "Kani verifier 0.68.0; CBMC 6.11.0\n",
+    ],
+)
+def test_parse_tool_version_accepts_punctuation_delimited_versions(
+    output: str,
+) -> None:
+    """Punctuation around a version is not mistaken for a version suffix."""
+    assert parse_tool_version(output, tool_name="Kani") == "0.68.0"
+
+
 def test_parse_tool_version_rejects_a_suffixed_first_token() -> None:
     """A later standalone version cannot repair an earlier suffixed token."""
     output = "Kani Rust Verifier 0.61.0-rc1\nCBMC 0.61.0\n"

@@ -27,7 +27,7 @@ SEMVER_SEARCH = re.compile(r"([0-9]+[.][0-9]+[.][0-9]+)")
 #: A character that continues a version token after its patch component. A
 #: prerelease (`-rc1`), build metadata (`+meta`), or any other suffix makes the
 #: token something other than the qualified MAJOR.MINOR.PATCH value.
-_VERSION_SUFFIX = re.compile(r"[0-9A-Za-z.+-_]")
+_VERSION_SUFFIX = re.compile(r"[0-9A-Za-z.+_-]")
 TOOLCHAIN_LINE = re.compile(r"^[ \t]*Toolchain:[ \t]*(?P<toolchain>\S+)", re.MULTILINE)
 REQUIRED_TOOLCHAIN = re.compile(
     r"required rust toolchain[ \t]+(?P<toolchain>\S+)",
