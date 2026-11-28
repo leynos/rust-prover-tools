@@ -792,29 +792,32 @@ Cargo proxies; setup installs the release's declared toolchain into the empty
 extracting the frontend.
 
 ```bash
-ROOT=$(mktemp -d)
-mkdir -p "$ROOT/bin" "$ROOT/home" "$ROOT/cargo/bin" "$ROOT/rustup"
-ln -s "$(command -v rustup)" "$ROOT/cargo/bin/rustup"
-ln -s "$(command -v cargo)" "$ROOT/cargo/bin/cargo"
-FRONTEND=kani-verifier-0.68.0-x86_64-unknown-linux-gnu.tar.gz
-BUNDLE=kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz
-FRONTEND_URL=https://github.com/cargo-bins/cargo-quickinstall/releases/download/kani-verifier-0.68.0
-BUNDLE_URL=https://github.com/model-checking/kani/releases/download/kani-0.68.0
-curl -fsSL -o "$FRONTEND" "$FRONTEND_URL/$FRONTEND"
-curl -fsSL -o "$BUNDLE" "$BUNDLE_URL/$BUNDLE"
-printf '%s  %s\n' \
-  "26d0c41bc091bfbfe64064659143d97cf14e374e0cc8638dc35f6fb082c5494d  $FRONTEND" \
-  | sha256sum -c -
-printf '%s  %s\n' \
-  "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3  $BUNDLE" \
-  | sha256sum -c -
-tar xzf "$FRONTEND" -C "$ROOT/bin"
-HOME="$ROOT/home" CARGO_HOME="$ROOT/cargo" RUSTUP_HOME="$ROOT/rustup" \
-  PATH="$ROOT/cargo/bin:$ROOT/bin:$PATH" cargo kani setup \
-  --use-local-bundle "$PWD/$BUNDLE"
-HOME="$ROOT/home" CARGO_HOME="$ROOT/cargo" RUSTUP_HOME="$ROOT/rustup" \
-  PATH="$ROOT/cargo/bin:$ROOT/bin:$PATH" cargo kani --version
-"$ROOT/home/.kani/kani-0.68.0/bin/kani-driver" kani --version
+(
+  set -euo pipefail
+  ROOT=$(mktemp -d)
+  mkdir -p "$ROOT/bin" "$ROOT/home" "$ROOT/cargo/bin" "$ROOT/rustup"
+  ln -s "$(command -v rustup)" "$ROOT/cargo/bin/rustup"
+  ln -s "$(command -v cargo)" "$ROOT/cargo/bin/cargo"
+  FRONTEND=kani-verifier-0.68.0-x86_64-unknown-linux-gnu.tar.gz
+  BUNDLE=kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz
+  FRONTEND_URL=https://github.com/cargo-bins/cargo-quickinstall/releases/download/kani-verifier-0.68.0
+  BUNDLE_URL=https://github.com/model-checking/kani/releases/download/kani-0.68.0
+  curl -fsSL -o "$FRONTEND" "$FRONTEND_URL/$FRONTEND"
+  curl -fsSL -o "$BUNDLE" "$BUNDLE_URL/$BUNDLE"
+  printf '%s  %s\n' \
+    "26d0c41bc091bfbfe64064659143d97cf14e374e0cc8638dc35f6fb082c5494d" \
+    "$FRONTEND" | sha256sum -c -
+  printf '%s  %s\n' \
+    "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3" \
+    "$BUNDLE" | sha256sum -c -
+  tar xzf "$FRONTEND" -C "$ROOT/bin"
+  HOME="$ROOT/home" CARGO_HOME="$ROOT/cargo" RUSTUP_HOME="$ROOT/rustup" \
+    PATH="$ROOT/cargo/bin:$ROOT/bin:$PATH" cargo kani setup \
+    --use-local-bundle "$PWD/$BUNDLE"
+  HOME="$ROOT/home" CARGO_HOME="$ROOT/cargo" RUSTUP_HOME="$ROOT/rustup" \
+    PATH="$ROOT/cargo/bin:$ROOT/bin:$PATH" cargo kani --version
+  "$ROOT/home/.kani/kani-0.68.0/bin/kani-driver" kani --version
+)
 ```
 
 ## Kani log analysis and corpus
