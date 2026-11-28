@@ -723,16 +723,20 @@ The runtime identities were measured by installing the verified assets in an
 isolated `HOME`, `CARGO_HOME`, and `RUSTUP_HOME` on Linux x86_64 with glibc
 2.39.
 
-| Version | `rustc-version`                                | `rust-toolchain-version`                      | LLVM runtime                           | `kani-driver --version`                  | `kani-driver kani --version`               |
-| ------- | ---------------------------------------------- | --------------------------------------------- | -------------------------------------- | ---------------------------------------- | ------------------------------------------ |
-| 0.67.0  | `rustc 1.93.0-nightly (53732d5e0 2025-11-20)`  | `nightly-2025-11-21-x86_64-unknown-linux-gnu` | `libLLVM.so.21.1-rust-1.93.0-nightly`  | `kani 0.67.0`                            | `cargo-kani 0.67.0`                        |
-| 0.68.0  | `rustc 1.100.0-nightly (8925ea358 2026-08-20)` | `nightly-2026-08-21-x86_64-unknown-linux-gnu` | `libLLVM.so.23.1-rust-1.100.0-nightly` | `Kani Rust Verifier 0.68.0 (standalone)` | `Kani Rust Verifier 0.68.0 (cargo plugin)` |
+| Version | `rustc-version`                                | `rust-toolchain-version`                      | LLVM runtime                           | `kani-driver --version`                  | `kani-driver kani --version`                              |
+| ------- | ---------------------------------------------- | --------------------------------------------- | -------------------------------------- | ---------------------------------------- | --------------------------------------------------------- |
+| 0.67.0  | `rustc 1.93.0-nightly (53732d5e0 2025-11-20)`  | `nightly-2025-11-21-x86_64-unknown-linux-gnu` | `libLLVM.so.21.1-rust-1.93.0-nightly`  | `kani 0.67.0`                            | `cargo-kani 0.67.0`                                       |
+| 0.68.0  | `rustc 1.100.0-nightly (8925ea358 2026-08-20)` | `nightly-2026-08-21-x86_64-unknown-linux-gnu` | `libLLVM.so.23.1-rust-1.100.0-nightly` | `Kani Rust Verifier 0.68.0 (standalone)` | `Kani Rust Verifier 0.68.0 (cargo plugin)`; `CBMC 6.11.0` |
 
 The remaining runtime observations are:
 
 - `cargo kani --version` exits zero and prints one line for 0.67.0, and two
   lines for 0.68.0: `Kani Rust Verifier 0.68.0 (cargo plugin)` followed by
   `CBMC 6.11.0`.
+- The `kani-driver kani --version` response depends on `PATH`. Without the
+  release `bin` directory it prints only the plugin line; in the prepared child
+  environment, where `bin` is on `PATH`, it also prints `CBMC 6.11.0`. The
+  release profile records the child-environment response.
 - The highest glibc symbol version is `GLIBC_2.34` in the release binaries and
   `GLIBC_2.16` in the frontends. A host with glibc 2.34 or newer can run both
   releases.

@@ -11,12 +11,19 @@ import pytest
 from rust_prover_tools import kani_release
 from rust_prover_tools.commands import CommandResult
 from rust_prover_tools.errors import CommandFailedError, ProverToolError
-from rust_prover_tools.kani_release import KaniExecOptions, prepare_kani_command
+from rust_prover_tools.kani_release import (
+    KaniExecOptions,
+    KaniReleaseProfile,
+    prepare_kani_command,
+)
 from rust_prover_tools.unittests.test_kani_release import (
     installed_release as installed_release,
 )
 from rust_prover_tools.unittests.test_kani_release import (
     owned_config_discovery as owned_config_discovery,
+)
+from rust_prover_tools.unittests.test_kani_release import (
+    release_profile as release_profile,
 )
 
 if typ.TYPE_CHECKING:
@@ -69,9 +76,19 @@ def test_unsupported_linux_architecture_stops_before_any_child(
         )
 
 
-@pytest.mark.parametrize("version", ["0.67.0-rc1", "0.67.0+meta", "0.67.0suffix"])
+def _suffixed_verifier_output(profile: KaniReleaseProfile, version: str) -> str:
+    """Return a verifier output whose base digits match a qualified release."""
+    if profile.version == "0.68.0":
+        return f"Kani Rust Verifier {version} (cargo plugin)"
+    return f"kani {version}"
+
+
+@pytest.mark.parametrize(
+    "version", ["0.67.0-rc1", "0.67.0+meta", "0.67.0suffix", "0.68.0-rc1"]
+)
 def test_suffixed_verifier_identity_never_reaches_proof(
     installed_release: Path,
+    release_profile: KaniReleaseProfile,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     version: str,
@@ -84,9 +101,9 @@ def test_suffixed_verifier_identity_never_reaches_proof(
         seen.append(spec)
         assert spec.argv[-1] == "--version", "proof must not start"
         identity = (
-            f"kani {version}"
+            _suffixed_verifier_output(release_profile, version)
             if spec.argv[0].endswith("/kani-driver")
-            else "rustc 1.93.0-nightly (53732d5e0 2025-11-20)"
+            else release_profile.rustc_identity
         )
         return CommandResult(identity, "", 0)
 
@@ -170,6 +187,7 @@ def test_release_toolchain_directory_may_link_to_shared_rustup(
 )
 def test_execution_logs_bounded_stage_fields_without_payloads(
     installed_release: Path,
+    release_profile: KaniReleaseProfile,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -184,9 +202,9 @@ def test_execution_logs_bounded_stage_fields_without_payloads(
         if spec.argv[-1] != "--version":
             return CommandResult("private-proof-output", "private-proof-error", status)
         identity = (
-            "cargo-kani 0.67.0"
+            release_profile.verifier_identities[0]
             if spec.argv[0].endswith("/kani-driver")
-            else "rustc 1.93.0-nightly (53732d5e0 2025-11-20)"
+            else release_profile.rustc_identity
         )
         return CommandResult(identity, "", 0)
 
@@ -214,7 +232,7 @@ def test_execution_logs_bounded_stage_fields_without_payloads(
         "none" if status == 0 else "command"
     )
     for record in records:
-        assert record.__dict__["release"] == "0.67.0"
+        assert record.__dict__["release"] == release_profile.version
         assert record.__dict__["duration_seconds"] >= 0
         assert record.getMessage() == "Kani execution stage completed"
         assert record.exc_info is None

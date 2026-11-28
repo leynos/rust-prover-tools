@@ -17,6 +17,9 @@ from rust_prover_tools.unittests.test_kani_release import (
 from rust_prover_tools.unittests.test_kani_release import (
     owned_config_discovery as owned_config_discovery,
 )
+from rust_prover_tools.unittests.test_kani_release import (
+    release_profile as release_profile,
+)
 
 if typ.TYPE_CHECKING:
     from pathlib import Path

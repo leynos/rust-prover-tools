@@ -1,12 +1,14 @@
-"""Opt-in evidence that the selected release shadows a development backend.
+"""Opt-in evidence that a selected release shadows a development backend.
 
-These cases exercise the real Cargo shipped with Kani 0.67.0 rather than a
-stub, because the guarantee under test is Cargo's own precedence rule: a
-`CARGO_PROFILE_<NAME>_CODEGEN_BACKEND` value beats a profile table, while a
-package-scoped override beats the variable. One case goes further and verifies
-a real harness through the public CLI, which is the only evidence that a
-repository selecting a development backend can complete a proof. Set
-`PROVER_TOOLS_KANI_067_INSTALLATION` to the installation root to run them.
+These cases exercise the real Cargo shipped with a qualified Kani release
+rather than a stub, because the guarantee under test is Cargo's own precedence
+rule: a `CARGO_PROFILE_<NAME>_CODEGEN_BACKEND` value beats a profile table,
+while a package-scoped override beats the variable. One case goes further and
+verifies a real harness through the public CLI, which is the only evidence that
+a repository selecting a development backend can complete a proof. Each
+release is selected independently by
+`PROVER_TOOLS_KANI_067_INSTALLATION` or `PROVER_TOOLS_KANI_068_INSTALLATION`,
+so a host with either qualified installation runs only that release's cases.
 """
 
 from __future__ import annotations
@@ -20,19 +22,36 @@ from pathlib import Path
 
 import pytest
 
-from rust_prover_tools.kani_release import KaniExecOptions, prepare_kani_command
+from rust_prover_tools.kani_release import (
+    KANI_RELEASE_PROFILES,
+    KaniExecOptions,
+    KaniReleaseProfile,
+    prepare_kani_command,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
     from cuprum.context import UnsetType
 
-_INSTALLATION = os.environ.get("PROVER_TOOLS_KANI_067_INSTALLATION")
+_INSTALLATION_ENV = {
+    "0.67.0": "PROVER_TOOLS_KANI_067_INSTALLATION",
+    "0.68.0": "PROVER_TOOLS_KANI_068_INSTALLATION",
+}
 
-pytestmark = pytest.mark.skipif(
-    not _INSTALLATION,
-    reason=("set PROVER_TOOLS_KANI_067_INSTALLATION to run the measured Cargo checks"),
-)
+
+@pytest.fixture(params=KANI_RELEASE_PROFILES, ids=lambda profile: profile.version)
+def selected_release(
+    request: pytest.FixtureRequest,
+) -> tuple[KaniReleaseProfile, Path]:
+    """Select one installed release, skipping hosts without that installation."""
+    profile = typ.cast("KaniReleaseProfile", request.param)
+    variable = _INSTALLATION_ENV[profile.version]
+    installation = os.environ.get(variable)
+    if not installation:
+        pytest.skip(f"set {variable} to the Kani {profile.version} installation root")
+    return profile, Path(installation)
+
 
 _PROFILE_CONFIG = (
     "[unstable]\ncodegen-backend = true\n\n"
@@ -50,9 +69,6 @@ _MANIFEST_PROFILE = (
 )
 
 _HARNESS = "#[kani::proof]\nfn check_addition() {\n    assert_eq!(1 + 1, 2);\n}\n"
-
-# The release's declared toolchain identity, which `kani exec` also selects.
-_TOOLCHAIN_IDENTITY = "nightly-2025-11-21-x86_64-unknown-linux-gnu"
 
 
 # Caller state that would change the compiler invocation being measured.
@@ -78,18 +94,21 @@ def _inherited(tmp_path: Path) -> dict[str, str]:
     return environment
 
 
-def _release_toolchain(environment: dict[str, str]) -> dict[str, str]:
+def _release_toolchain(
+    environment: dict[str, str],
+    installation: Path,
+    profile: KaniReleaseProfile,
+) -> dict[str, str]:
     """Route `cargo` to the selected release's own `rustc`, as the child does.
 
     Cargo resolves `rustc` through `PATH`, so a measurement built from the
     caller's shell alone would depend on whichever compiler that shell exposes.
     """
-    installation = Path(_INSTALLATION or "")
     environment["PATH"] = os.pathsep.join((
         str(installation / "toolchain/bin"),
         environment.get("PATH", ""),
     ))
-    environment["RUSTUP_TOOLCHAIN"] = _TOOLCHAIN_IDENTITY
+    environment["RUSTUP_TOOLCHAIN"] = profile.toolchain
     return environment
 
 
@@ -125,9 +144,12 @@ def _write_project(
     (root / ".cargo" / "config.toml").write_text(config, encoding="utf-8")
 
 
-def _cargo(root: Path, environment: cabc.Mapping[str, str | UnsetType]) -> _Build:
+def _cargo(
+    root: Path,
+    environment: cabc.Mapping[str, str | UnsetType],
+    installation: Path,
+) -> _Build:
     """Build once and report the backend Cargo passed to rustc and its status."""
-    installation = Path(_INSTALLATION or "")
     # A prepared child environment may carry Cuprum removal markers. They mean
     # the variable is absent, so they are dropped rather than stringified.
     merged = {
@@ -154,19 +176,24 @@ def _cargo(root: Path, environment: cabc.Mapping[str, str | UnsetType]) -> _Buil
 
 
 def _assert_shadowed(
-    root: Path, environment: cabc.Mapping[str, str | UnsetType]
+    root: Path,
+    environment: cabc.Mapping[str, str | UnsetType],
+    installation: Path,
 ) -> None:
     """Require a successful build that used the LLVM backend."""
-    build = _cargo(root, environment)
+    build = _cargo(root, environment, installation)
     assert build.exit_code == 0, build.output
     assert build.backend == "llvm", build.output
 
 
 @pytest.mark.parametrize("declared", ["cranelift", "sentinel-backend"])
 def test_profile_selection_is_shadowed_by_the_prepared_child(
-    tmp_path: Path, declared: str
+    tmp_path: Path,
+    selected_release: tuple[KaniReleaseProfile, Path],
+    declared: str,
 ) -> None:
     """The child environment, not the repository, decides the backend."""
+    _profile, installation = selected_release
     _write_project(
         tmp_path,
         _MANIFEST,
@@ -176,36 +203,42 @@ def test_profile_selection_is_shadowed_by_the_prepared_child(
     environment = _inherited(tmp_path)
 
     spec = prepare_kani_command(
-        KaniExecOptions(Path(_INSTALLATION or ""), tmp_path, ("list",)), environment
+        KaniExecOptions(installation, tmp_path, ("list",)), environment
     )
 
     assert spec.env is not None, "a prepared command must carry a child environment"
     assert spec.env["CARGO_PROFILE_DEV_CODEGEN_BACKEND"] == "llvm", (
         "the child must pin the development profile to LLVM"
     )
-    _assert_shadowed(tmp_path, spec.env)
+    _assert_shadowed(tmp_path, spec.env, installation)
 
 
 def test_manifest_profile_selection_is_shadowed_by_the_prepared_child(
     tmp_path: Path,
+    selected_release: tuple[KaniReleaseProfile, Path],
 ) -> None:
     """A backend selected in the workspace manifest is overridden as well."""
+    _profile, installation = selected_release
     _write_project(tmp_path, _MANIFEST_PROFILE, config=None)
     environment = _inherited(tmp_path)
 
     spec = prepare_kani_command(
-        KaniExecOptions(Path(_INSTALLATION or ""), tmp_path, ("list",)), environment
+        KaniExecOptions(installation, tmp_path, ("list",)), environment
     )
 
     assert spec.env is not None, "a prepared command must carry a child environment"
     assert spec.env["CARGO_PROFILE_DEV_CODEGEN_BACKEND"] == "llvm", (
         "the child must pin the manifest profile to LLVM"
     )
-    _assert_shadowed(tmp_path, spec.env)
+    _assert_shadowed(tmp_path, spec.env, installation)
 
 
-def test_package_override_is_not_shadowed_by_the_child(tmp_path: Path) -> None:
+def test_package_override_is_not_shadowed_by_the_child(
+    tmp_path: Path,
+    selected_release: tuple[KaniReleaseProfile, Path],
+) -> None:
     """A package override wins over the variable, which is why it is refused."""
+    profile, installation = selected_release
     _write_project(
         tmp_path,
         f'{_MANIFEST}\n[profile.dev.package.probe]\ncodegen-backend = "cranelift"\n',
@@ -213,9 +246,9 @@ def test_package_override_is_not_shadowed_by_the_child(tmp_path: Path) -> None:
 
     environment = _inherited(tmp_path)
     environment["CARGO_PROFILE_DEV_CODEGEN_BACKEND"] = "llvm"
-    _release_toolchain(environment)
+    _release_toolchain(environment, installation, profile)
 
-    build = _cargo(tmp_path, environment)
+    build = _cargo(tmp_path, environment, installation)
     # The negative measurement is the backend choice, not build success: the
     # selected Cranelift backend is not installed, so compilation must fail.
     assert build.exit_code != 0, build.output
@@ -223,16 +256,20 @@ def test_package_override_is_not_shadowed_by_the_child(tmp_path: Path) -> None:
 
 
 @pytest.mark.timeout(900)
-def test_cabochon_configuration_verifies_a_real_harness(tmp_path: Path) -> None:
+def test_cabochon_configuration_verifies_a_real_harness(
+    tmp_path: Path,
+    selected_release: tuple[KaniReleaseProfile, Path],
+) -> None:
     """The exact development-backend configuration still verifies a proof.
 
-    This is an acceptance test, not a mechanism test: Kani 0.67 supplies its
-    own `-Zcodegen-backend` for the harness build and tolerates an unknown
-    name, so it keeps verifying even when the child override is removed. The
-    measurement cases above are what pin the override itself.
+    This is an acceptance test, not a mechanism test: Kani supplies its own
+    `-Zcodegen-backend` for the harness build and tolerates an unknown name, so
+    it keeps verifying even when the child override is removed. The measurement
+    cases above are what pin the override itself.
     """
+    profile, installation = selected_release
     _write_project(tmp_path, lib_source=_HARNESS)
-    environment = _release_toolchain(_inherited(tmp_path))
+    environment = _release_toolchain(_inherited(tmp_path), installation, profile)
 
     completed = subprocess.run(
         (
@@ -242,7 +279,7 @@ def test_cabochon_configuration_verifies_a_real_harness(tmp_path: Path) -> None:
             "kani",
             "exec",
             "--installation",
-            str(_INSTALLATION),
+            str(installation),
             "--cwd",
             str(tmp_path),
             "--extra-arg=--harness",
