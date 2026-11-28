@@ -25,18 +25,22 @@ introduced in the
 
 `prover-tools kani install` reads `tools/kani/VERSION` below the repository
 root and validates that it uses `MAJOR.MINOR.PATCH` format. By default it
-installs the pinned prebuilt release on Linux x86_64:
+installs a qualified prebuilt release on a host whose target has a complete
+registry entry: Linux and macOS on x86_64 or aarch64. The qualified versions
+are Kani 0.67.0 and 0.68.0. On Linux x86_64:
 
-1. Download the cargo-quickinstall frontend archive and the matching Kani
-   native bundle, verifying both pinned SHA-256 digests.
+1. Select the `(version, target)` release record and download its
+   cargo-quickinstall frontend archive and matching Kani native bundle,
+   verifying both publisher-pinned SHA-256 digests.
 2. Extract only the `cargo-kani` and `kani` executables into
    `$CARGO_HOME/bin` (or `~/.cargo/bin` when `CARGO_HOME` is unset).
 3. Run `cargo kani setup --use-local-bundle <bundle>`.
-4. Run `cargo kani --version`.
+4. Run `cargo kani --version` and require the reported version to match the
+   selected release.
 
-The prebuilt route only covers the release pinned by this package. Any other
-version is rejected with a pointer to the compile fallback. Pass `--compile` to
-build from source instead, which runs the older sequence:
+The prebuilt route only covers a qualified version on a qualified target. Any
+other combination is rejected with a pointer to the compile fallback. Pass
+`--compile` to build from source instead, which runs the older sequence:
 
 <!-- tested-example: kani-compile-fallback -->
 ```bash
@@ -46,13 +50,21 @@ cargo kani --version
 ```
 
 Use `--version TEXT` to provide the version directly. Use `--no-setup` to skip
-setup, and `--no-verify` to skip the final version probe. Use `--install-dir`
-to place the extracted binaries elsewhere, and `--cache-dir` to choose where
-verified archives are cached (default `.cache/kani` below the repository root).
-The `KANI_INSTALL_DIR` and `KANI_CACHE_DIR` environment variables, with
+setup, and `--no-verify` to skip the final version probe. Without
+`--no-verify`, both the prebuilt and compile routes parse the reported version
+and fail unless it matches the selected release. Use `--install-dir` to place
+the extracted binaries elsewhere, and `--cache-dir` to choose where verified
+archives are cached (default `.cache/kani` below the repository root). The
+`KANI_INSTALL_DIR` and `KANI_CACHE_DIR` environment variables, with
 `INPUT_`-prefixed forms, provide the same bindings. The `INPUT_KANI_COMPILE`
 environment variable turns on the compile fallback just like `--compile`; pass
 `--no-compile` to force the prebuilt route when that variable is set.
+
+A consumer moves `tools/kani/VERSION` and its `rust-prover-tools` pin together:
+the pin selects the registry of qualified releases, and the version file
+selects one record within it. This release qualifies 0.68.0 but does not move
+any consumer pin; every consumer remains on 0.67.0 until that combined change
+is made.
 
 `prover-tools kani check-version` reads the expected version, runs the Kani
 command with `--version`, parses the first semantic version from the output,
@@ -75,21 +87,25 @@ KANI='cargo kani --format=json' prover-tools kani check-version
 
 ### Explicit legacy Kani execution
 
-`prover-tools kani exec` executes an already installed Kani 0.67.0 release on
-Linux x86_64. It does not install tooling or download assets. The selected
-installation must provide its matching `nightly-2025-11-21` toolchain through
-`toolchain/` and the release-matched LLVM runtime. The toolchain path may be a
-symlink into rustup's shared toolchain store. Cargo and rustc come from the
-selected release's matching toolchain; the command does not require Cargo to be
-physically stored inside the Kani archive. Compiler wrappers are optional: an
-environment without them queries the selected compilers directly. When
-configured, `RUSTC_WRAPPER` and `RUSTC_WORKSPACE_WRAPPER` retain their exact
-values in compiler identity queries and execution, as does `RUSTDOC`. Empty or
-malformed tool selections and unproved Cargo wrapper fallbacks fail before a
-compiler starts. Cargo permits empty wrapper values to disable wrapping; this
-command intentionally refuses that selection rather than remove a configured
-admission boundary. Absent `RUSTDOC` is supported. Other releases and platforms
-require separate qualification.
+`prover-tools kani exec` executes an already installed Kani 0.67.0 or 0.68.0
+release on Linux x86_64. It does not install tooling or download assets. The
+installation's own `rustc-version` and `rust-toolchain-version` files must both
+match exactly one qualified profile; unmatched or mixed metadata is rejected
+with the qualified release list. Kani 0.67.0 requires its `nightly-2025-11-21`
+toolchain and the LLVM 21.1 runtime; Kani 0.68.0 requires `nightly-2026-08-21`
+and the LLVM 23.1 runtime. Both provide the matching toolchain through
+`toolchain/`, and that path may be a symlink into rustup's shared toolchain
+store. The qualified releases require glibc 2.34 or newer. Cargo and rustc come
+from the selected release's matching toolchain; the command does not require
+Cargo to be physically stored inside the Kani archive. Compiler wrappers are
+optional: an environment without them queries the selected compilers directly.
+When configured, `RUSTC_WRAPPER` and `RUSTC_WORKSPACE_WRAPPER` retain their
+exact values in compiler identity queries and execution, as does `RUSTDOC`.
+Empty or malformed tool selections and unproved Cargo wrapper fallbacks fail
+before a compiler starts. Cargo permits empty wrapper values to disable
+wrapping; this command intentionally refuses that selection rather than remove
+a configured admission boundary. Absent `RUSTDOC` is supported. Other releases,
+platforms, and ABI combinations require separate qualification.
 
 <!-- tested-example: kani-exec-invocation -->
 ```bash
@@ -328,7 +344,9 @@ Exit statuses are:
 - `2` — the analysis completed but did not pass, including `tool-error`.
 
 Only Kani 0.67.0 transcripts are supported today. Kani 0.68.0 snapshot logs are
-not valid analysis input.
+not valid analysis input. `kani exec` can run 0.68.0, but a consumer that
+relies on `kani analyse-log` must remain on 0.67.0 until a 0.68.0 corpus is
+captured and reviewed.
 
 A redirect of a `kani run` invocation is valid input: the command mirrors both
 streams live, so redirecting them captures the whole run. The 64 KiB tail that

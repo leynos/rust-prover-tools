@@ -638,6 +638,15 @@ injected flags, and `kani_release_config` validates discovered Cargo inputs.
 `kani_exec_cli` binds the public command without expanding the existing CLI
 module. Keep installation and snapshot lifecycle code separate.
 
+`KANI_RELEASE_PROFILES` is the complete qualified set for Linux x86_64: 0.67.0
+and 0.68.0. Each profile records the exact rustc identity, toolchain
+identifier, LLVM runtime filename, and accepted verifier responses.
+`_select_release_profile` reads both metadata files and requires one profile to
+match both. A mixed installation, such as the 0.67.0 compiler with the 0.68.0
+toolchain, matches nothing and is rejected with the qualified versions. Every
+later LLVM, compiler, verifier, and event check uses the selected profile; the
+installation directory name is never treated as evidence.
+
 The SDK-child boundary removes only the exact bare `-C instrument-coverage`,
 `--cfg=coverage` and `--cfg=coverage_nightly` atoms, in joined or paired forms.
 Incomplete paired `--cfg` values fail before execution. Parameterized options,
@@ -648,33 +657,34 @@ compiler/rustdoc admission wrappers, and ensures terminal `-D warnings` without
 deduplicating earlier caller policy.
 
 Cuprum applies an environment overlay. The child therefore receives equivalent
-normalized plain and encoded flags; neither key is claimed to be removed. Kani
-0.67 reads plain flags and synthesizes its own encoded target flags. Its target
-uses the verifier backend; host compilation uses the compiler from the selected
-release's matching toolchain. The child keeps Kani proxy hygiene: inherited
-`toolchains/*/lib` entries are removed because they can load an incompatible
-rustc driver; other inherited paths remain, after the selected matching runtime
-directory. Preserving those competing driver directories would invalidate the
-measured ABI boundary. The selected installation's `toolchain/bin` precedes
-inherited `PATH`, so the driver's `cargo locate-project` uses Cargo from the
-selected release's matching toolchain rather than an unrelated rustup shim. The
-supported toolchain path may be a symlink into rustup's shared toolchain store.
-Direct driver execution bypasses the release proxy's setup path. Kani 0.67
-explicitly assigns its selected compiler for actual compilation; inherited
-`RUSTC` does not override that assignment. Compiler identity queries retain
-each configured wrapper in its original order; genuinely absent wrappers
-require no substitute. Present empty or malformed tool selections fail before
-compiler execution, as do unproved Cargo build/environment fallbacks. The
-caller must keep the selected SDK assets and proof workspace manifests/Cargo
-configuration unchanged throughout the invocation and nested Cargo children.
-Cargo discovery requires non-empty `CARGO_HOME` or `HOME`; the implementation
-uses its injected mapping and never falls back to ambient `Path.home()`.
-Validation does not provide an atomic filesystem snapshot or protect against
-concurrent replacement of SDK binaries/libraries or configuration. Build
-scripts and procedural macros execute normally with caller permissions; this
-route is not a sandbox for untrusted projects and makes no cryptographic
-provenance claim. Never replace this boundary with global loader changes or
-removal of an existing admission wrapper.
+normalized plain and encoded flags; neither key is claimed to be removed. The
+selected driver reads plain flags and synthesizes its own encoded target flags.
+Its target uses the verifier backend; host compilation uses the compiler from
+the selected release's matching toolchain. The child keeps Kani proxy hygiene:
+inherited `toolchains/*/lib` entries are removed because they can load an
+incompatible rustc driver; other inherited paths remain, after the selected
+matching runtime directory. Preserving those competing driver directories would
+invalidate the measured ABI boundary. The selected installation's
+`toolchain/bin` precedes inherited `PATH`, so the driver's
+`cargo locate-project` uses Cargo from the selected release's matching
+toolchain rather than an unrelated rustup shim. The supported toolchain path
+may be a symlink into rustup's shared toolchain store. Direct driver execution
+bypasses the release proxy's setup path. The selected driver explicitly assigns
+its compiler for actual compilation; inherited `RUSTC` does not override that
+assignment. Compiler identity queries retain each configured wrapper in its
+original order; genuinely absent wrappers require no substitute. Present empty
+or malformed tool selections fail before compiler execution, as do unproved
+Cargo build/environment fallbacks. The caller must keep the selected SDK assets
+and proof workspace manifests/Cargo configuration unchanged throughout the
+invocation and nested Cargo children. Cargo discovery requires non-empty
+`CARGO_HOME` or `HOME`; the implementation uses its injected mapping and never
+falls back to ambient `Path.home()`. Validation does not provide an atomic
+filesystem snapshot or protect against concurrent replacement of SDK
+binaries/libraries or configuration. Build scripts and procedural macros
+execute normally with caller permissions; this route is not a sandbox for
+untrusted projects and makes no cryptographic provenance claim. Never replace
+this boundary with global loader changes or removal of an existing admission
+wrapper.
 
 `kani_release` emits one bounded INFO event per completed stage when the host
 application enables logging. It installs no logger or handler and adds no CLI
@@ -1049,11 +1059,12 @@ string profile selection is overridable: the boolean
 `profile.<name>.package.<package>` override wins over the variable, so it is
 refused rather than silently ignored. Profile names are restricted to
 `[A-Za-z0-9_-]+`, so the environment spelling is unambiguous. The opt-in
-measurement module skips itself unless `PROVER_TOOLS_KANI_067_INSTALLATION`
-names an installation root. Run it with:
+measurement module runs each qualified release independently and skips a
+release whose installation root is unset. Run it with:
 
 ```bash
 PROVER_TOOLS_KANI_067_INSTALLATION="$HOME/.kani/kani-0.67.0" \
+  PROVER_TOOLS_KANI_068_INSTALLATION="$HOME/.kani/kani-0.68.0" \
   uv run pytest tests/test_kani_exec_codegen_backend.py -v
 ```
 
@@ -1063,10 +1074,20 @@ selections, and preserve an expected failure for the refused package override;
 these pin the override mechanism. One acceptance case writes the exact
 development configuration, adds a `#[kani::proof]` harness, and runs it through
 the public CLI, which is the only evidence that such a repository completes a
-proof. Keep the acceptance case and the measurement cases separate: Kani 0.67
-supplies its own `-Zcodegen-backend` for the harness build and tolerates an
-unknown name, so a successful harness run alone does not demonstrate the child
-override.
+proof. Keep the acceptance case and the measurement cases separate: a qualified
+driver supplies its own `-Zcodegen-backend` for the harness build and tolerates
+an unknown name, so a successful harness run alone does not demonstrate the
+child override.
+
+`tests/test_kani_release_fixtures.py` is the release-path counterpart. It runs
+the compiler-floor and `build-rs-works` fixtures through the public `kani exec`
+command against `PROVER_TOOLS_KANI_068_INSTALLATION`, so the measured 0.68.0
+proof evidence is reproducible rather than a one-off observation:
+
+```bash
+PROVER_TOOLS_KANI_068_INSTALLATION="$HOME/.kani/kani-0.68.0" \
+  uv run pytest tests/test_kani_release_fixtures.py -v
+```
 
 Qualification must include a genuine dependency/build-script fixture after
 shared gates. Controlled child tests establish invocation and failure

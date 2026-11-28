@@ -477,14 +477,17 @@ name and the version and target are validated as single safe path components.
 Kani and Z3 binaries do not come from a user-managed checksum file. Their
 pinned names, URLs, digests, and byte ceilings live in
 `rust_prover_tools.binary_assets`, because these are fixed release artefacts
-that every consumer must install identically. The downloader streams through a
-pending file with a monotonic deadline and a byte ceiling rather than relying
-on the server's declared length, and it removes that pending file on any
-failure. Kani's prebuilt route is the default because a binary install is the
-whole point of the shared tooling; `--compile` remains an explicit fallback for
-hosts or versions the pinned release does not cover. Extraction is restricted
-to named archive members with their own size ceilings, so a verified archive
-still cannot write arbitrary paths.
+that every consumer must install identically. Kani records them in a frozen
+`(version, target)` registry covering 0.67.0 and 0.68.0 on Linux and macOS for
+x86_64 and aarch64. The downloader streams through a pending file with a
+monotonic deadline and a byte ceiling rather than relying on the server's
+declared length, and it removes that pending file on any failure. Kani's
+prebuilt route is the default because a binary install is the whole point of
+the shared tooling; `--compile` remains an explicit fallback for hosts or
+versions the registry does not cover. The post-install version probe must
+report the selected release. Extraction is restricted to named archive members
+with their own size ceilings, so a verified archive still cannot write
+arbitrary paths.
 
 ## Operational notes
 
@@ -501,12 +504,15 @@ not the default `make test` gate.
 The separate `kani exec` verb executes a selected complete release without
 installing it. It does not alias, wrap or replace the snapshot-only `kani run`
 command described under [Kani snapshot commands](#kani-snapshot-commands). The
-initial compatibility boundary is Linux x86_64 Kani 0.67.0 and its exact
-release compiler metadata. Runtime lookup is child scoped; compiler identity
-queries and subsequent Cargo compilation retain every configured admission
-wrapper. Wrappers are optional when absent; the runtime does not create a
-substitute on hosted runners. Environment and Cargo configuration validation
-reject malformed selections and unproved backend or wrapper routes.
+compatibility boundary is Linux x86_64 Kani 0.67.0 or 0.68.0 with that
+release's exact compiler and toolchain metadata. Both metadata files must
+select the same frozen profile; unmatched or mixed metadata is rejected rather
+than assigned to whichever version it happens to name. Runtime lookup is child
+scoped; compiler identity queries and subsequent Cargo compilation retain every
+configured admission wrapper. Wrappers are optional when absent; the runtime
+does not create a substitute on hosted runners. Environment and Cargo
+configuration validation reject malformed selections and unproved backend or
+wrapper routes.
 
 Profile backends are classified by position, not by name. Discovery returns a
 `VerificationConfig` holding an immutable `BackendSelection` for each string
