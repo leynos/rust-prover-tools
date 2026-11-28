@@ -391,6 +391,65 @@ def test_mixed_release_metadata_matches_no_profile(
     )
 
 
+@pytest.mark.parametrize("kind", ["missing", "mixed"])
+def test_metadata_failure_emits_one_validation_event(
+    installed_release: Path,
+    release_profile: KaniReleaseProfile,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    kind: str,
+) -> None:
+    """Missing or mixed metadata fails inside the observed validation stage."""
+    caplog.set_level("INFO", logger="rust_prover_tools.kani_release")
+    if kind == "missing":
+        (installed_release / "rustc-version").unlink()
+    else:
+        other = _other_profile(release_profile)
+        (installed_release / "rust-toolchain-version").write_text(
+            f"{other.toolchain}\n", encoding="utf-8"
+        )
+
+    with pytest.raises(ProverToolError):
+        kani_release.exec_kani(
+            KaniExecOptions(installed_release, tmp_path, ("list",)),
+            {"CARGO_HOME": str(tmp_path / "cargo-home")},
+        )
+
+    records = [
+        record.__dict__
+        for record in caplog.records
+        if record.name == "rust_prover_tools.kani_release"
+    ]
+    assert [record["stage"] for record in records] == ["validation"]
+    assert records[0]["status_class"] == "failure"
+    assert records[0]["error_category"] == "validation"
+    assert records[0]["release"] == "unselected", (
+        "a failed selection must not claim an unidentified release"
+    )
+
+
+def test_missing_installation_emits_one_validation_event(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A missing installation root is reported as a validation failure."""
+    caplog.set_level("INFO", logger="rust_prover_tools.kani_release")
+
+    with pytest.raises(ProverToolError):
+        kani_release.exec_kani(
+            KaniExecOptions(tmp_path / "missing", tmp_path, ("list",)),
+            {"CARGO_HOME": str(tmp_path / "cargo-home")},
+        )
+
+    records = [
+        record.__dict__
+        for record in caplog.records
+        if record.name == "rust_prover_tools.kani_release"
+    ]
+    assert [record["stage"] for record in records] == ["validation"]
+    assert records[0]["release"] == "unselected"
+
+
 def test_missing_release_llvm_runtime_is_rejected(
     installed_release: Path,
     release_profile: KaniReleaseProfile,

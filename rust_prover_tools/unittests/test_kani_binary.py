@@ -1035,3 +1035,49 @@ def test_install_kani_binary_rejects_an_unparseable_verifier_output(
                 cache_dir=tmp_path / "cache",
             )
         )
+
+
+@pytest.mark.parametrize(
+    "reported",
+    ["0.68.0-rc1", "0.68.0+meta", "0.68.0suffix"],
+)
+def test_install_kani_binary_rejects_a_suffixed_verifier_version(
+    tmp_path: Path,
+    cmd_mox: CmdMox,
+    monkeypatch: pytest.MonkeyPatch,
+    reported: str,
+) -> None:
+    """A prerelease cannot satisfy the selected MAJOR.MINOR.PATCH release."""
+    release = kani_prebuilt_release("0.68.0", KANI_TARGET)
+    assert release is not None, "the measured release must stay registered"
+    version_file = tmp_path / "tools" / "kani" / "VERSION"
+    version_file.parent.mkdir(parents=True)
+    version_file.write_text("0.68.0\n", encoding="utf-8")
+    frontend = write_tar(
+        tmp_path / "frontend.tar.gz",
+        {"cargo-kani": b"cargo-kani", "kani": b"kani"},
+    )
+    bundle = tmp_path / "bundle.tar.gz"
+    bundle.write_bytes(b"bundle")
+    stub_downloads(monkeypatch, frontend, bundle, release)
+
+    def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
+        """Report a suffixed version from the probe."""
+        if invocation.args == ["kani", "--version"]:
+            return (
+                f"Kani Rust Verifier {reported} (cargo plugin)\nCBMC 6.11.0\n",
+                "",
+                0,
+            )
+        return ("", "", 0)
+
+    cmd_mox.stub("cargo").runs(cargo_handler)
+
+    with pytest.raises(ProverToolError, match="could not parse Kani version"):
+        install_kani(
+            binary_options(
+                tmp_path,
+                install_dir=tmp_path / "bin",
+                cache_dir=tmp_path / "cache",
+            )
+        )

@@ -31,6 +31,11 @@ from rust_prover_tools.kani_release_config import (
     checked_resolve,
     checked_stat,
 )
+from rust_prover_tools.kani_release_events import (
+    StageEvent,
+    emit_stage_event,
+    observe_stage,
+)
 from rust_prover_tools.kani_release_flags import verification_flags
 from rust_prover_tools.kani_release_profile import (
     KANI_RELEASE_PROFILES,
@@ -43,6 +48,8 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
 
+    from rust_prover_tools.commands import CommandResult
+
 __all__ = (
     "KANI_RELEASE_PROFILES",
     "KANI_RELEASE_VERSIONS",
@@ -53,69 +60,6 @@ __all__ = (
 )
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def _status_class(status: int) -> str:
-    """Describe outcomes without including commands or captured user payload."""
-    if status == 0:
-        return "success"
-    return "signal" if status < 0 else "nonzero"
-
-
-def _emit_stage_event(
-    stage: str,
-    started: float,
-    fields: cabc.Mapping[str, object],
-    release: str,
-) -> None:
-    """Emit one bounded event for a completed stage, without private payloads.
-
-    Every record on this logger carries the same fields, so an application sink
-    can read ``stage`` without inspecting the message. A caller may add counts
-    that describe a decision, but never names, paths, arguments, or output.
-    """
-    _LOGGER.info(
-        "Kani execution stage completed",
-        extra={
-            "stage": stage,
-            "release": release,
-            "duration_seconds": time.monotonic() - started,
-            **fields,
-        },
-    )
-
-
-def _observe_stage[T](
-    stage: str,
-    operation: cabc.Callable[[], T],
-    *,
-    release: str,
-    status_of: cabc.Callable[[T], int] | None = None,
-) -> T:
-    """Emit one opt-in structured event for a boundary stage, without payloads."""
-    started = time.monotonic()
-    status, category = "failure", "unexpected"
-    try:
-        result = operation()
-    except CommandFailedError as exc:
-        status, category = _status_class(exc.exit_code), "command"
-        raise
-    except ProverToolError:
-        category = "validation"
-        raise
-    else:
-        status = _status_class(status_of(result) if status_of else 0)
-        category = "none" if status == "success" else "command"
-        return result
-    finally:
-        # INFO keeps the normal CLI output unchanged unless the application
-        # explicitly enables logging. Never attach exception text or traceback.
-        _emit_stage_event(
-            stage,
-            started,
-            {"status_class": status, "error_category": category},
-            release,
-        )
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -206,8 +150,9 @@ def _apply_backend_overrides(
     # values. A collision means two spellings share one normalized variable;
     # one profile declared in several files is a duplicate, not a collision.
     # The event keeps the stage schema so a sink can read every record alike.
-    _emit_stage_event(
-        "backend_overrides",
+    emit_stage_event(
+        StageEvent("backend_overrides", release),
+        _LOGGER,
         started,
         {
             "status_class": "success",
@@ -217,7 +162,6 @@ def _apply_backend_overrides(
             "variable_count": len(variables),
             "collision_count": len(spellings) - len(variables),
         },
-        release,
     )
 
 
@@ -330,6 +274,11 @@ def _checked_verifier(spec: CommandSpec, profile: KaniReleaseProfile) -> None:
         raise ProverToolError(msg)
 
 
+def _proof_status(result: object) -> int:
+    """Return the child status from a proof-run command result."""
+    return typ.cast("CommandResult", result).exit_code
+
+
 def exec_kani(options: KaniExecOptions, environment: cabc.Mapping[str, str]) -> int:
     """Validate identities and stream a qualified release invocation through Cuprum.
 
@@ -352,26 +301,37 @@ def exec_kani(options: KaniExecOptions, environment: cabc.Mapping[str, str]) -> 
     CommandFailedError
         An identity query failed before proof execution.
     """
-    root = checked_resolve(options.installation)
-    profile = select_release_profile(root)
-    spec = _observe_stage(
-        "validation",
-        partial(
-            _prepare_kani_command,
+    selected: KaniReleaseProfile | None = None
+
+    def prepare() -> tuple[CommandSpec, KaniReleaseProfile, Path]:
+        """Resolve, select and validate the release inside the observed stage."""
+        nonlocal selected
+        root = checked_resolve(options.installation)
+        selected = select_release_profile(root)
+        spec = _prepare_kani_command(
             options,
             environment,
             root=root,
-            profile=profile,
+            profile=selected,
+        )
+        return spec, selected, root
+
+    spec, profile, root = observe_stage(
+        StageEvent(
+            "validation",
+            lambda: selected.version if selected is not None else "unselected",
         ),
-        release=profile.version,
+        _LOGGER,
+        prepare,
     )
     chain = admission_chain(environment)
     for stage, relative, tool in (
         ("rustc_identity", "toolchain/bin/rustc", "rustc"),
         ("compiler_identity", "bin/kani-compiler", "compiler"),
     ):
-        _observe_stage(
-            stage,
+        observe_stage(
+            StageEvent(stage, profile.version),
+            _LOGGER,
             partial(
                 _checked_identity,
                 spec,
@@ -379,16 +339,14 @@ def exec_kani(options: KaniExecOptions, environment: cabc.Mapping[str, str]) -> 
                 profile.rustc_identity,
                 tool,
             ),
-            release=profile.version,
         )
-    _observe_stage(
-        "verifier_identity",
+    observe_stage(
+        StageEvent("verifier_identity", profile.version),
+        _LOGGER,
         partial(_checked_verifier, spec, profile),
-        release=profile.version,
     )
-    return _observe_stage(
-        "proof",
+    return observe_stage(
+        StageEvent("proof", profile.version, _proof_status),
+        _LOGGER,
         partial(run_command, dc.replace(spec, echo=True)),
-        release=profile.version,
-        status_of=lambda result: result.exit_code,
     ).exit_code

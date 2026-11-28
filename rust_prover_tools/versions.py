@@ -24,6 +24,10 @@ if typ.TYPE_CHECKING:
 MIN_CHECKSUM_FIELDS = 2
 SEMVER_PATTERN = re.compile(r"^[0-9]+[.][0-9]+[.][0-9]+$")
 SEMVER_SEARCH = re.compile(r"([0-9]+[.][0-9]+[.][0-9]+)")
+#: A character that continues a version token after its patch component. A
+#: prerelease (`-rc1`), build metadata (`+meta`), or any other suffix makes the
+#: token something other than the qualified MAJOR.MINOR.PATCH value.
+_VERSION_SUFFIX = re.compile(r"[0-9A-Za-z.+-_]")
 TOOLCHAIN_LINE = re.compile(r"^[ \t]*Toolchain:[ \t]*(?P<toolchain>\S+)", re.MULTILINE)
 REQUIRED_TOOLCHAIN = re.compile(
     r"required rust toolchain[ \t]+(?P<toolchain>\S+)",
@@ -123,7 +127,11 @@ def read_version_pin(path: Path) -> str:
 
 
 def parse_tool_version(output: str, *, tool_name: str) -> str:
-    """Parse the first semantic version from tool output.
+    """Parse the first unsuffixed semantic version from tool output.
+
+    A version followed by a prerelease marker, build metadata, or any other
+    alphanumeric suffix is not a `MAJOR.MINOR.PATCH` token and is not accepted
+    as the reported version.
 
     Parameters
     ----------
@@ -135,15 +143,21 @@ def parse_tool_version(output: str, *, tool_name: str) -> str:
     Returns
     -------
     str
-        First semantic version matched by `SEMVER_SEARCH`.
+        First semantic version matched by `SEMVER_SEARCH` whose patch component
+        is not continued by a prerelease or other suffix.
 
     Raises
     ------
     ProverToolError
-        Raised when `SEMVER_SEARCH` finds no version.
+        Raised when `SEMVER_SEARCH` finds no version, or when the first
+        version-like token carries a suffix.
     """
     match = SEMVER_SEARCH.search(output)
     if match is None:
+        msg = f"could not parse {tool_name} version from: {output}"
+        raise ProverToolError(msg)
+    suffix = output[match.end() : match.end() + 1]
+    if suffix and _VERSION_SUFFIX.fullmatch(suffix):
         msg = f"could not parse {tool_name} version from: {output}"
         raise ProverToolError(msg)
     return match.group(1)

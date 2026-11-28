@@ -72,6 +72,34 @@ def test_parse_tool_version_finds_first_semver() -> None:
     )
 
 
+def test_parse_tool_version_accepts_the_measured_kani_output() -> None:
+    """The measured two-line Kani 0.68.0 response yields its release version."""
+    output = "Kani Rust Verifier 0.68.0 (cargo plugin)\nCBMC 6.11.0\n"
+
+    assert parse_tool_version(output, tool_name="Kani") == "0.68.0"
+
+
+@pytest.mark.parametrize(
+    "reported",
+    ["0.61.0-rc1", "0.61.0+meta", "0.61.0suffix", "0.61.0.1", "0.61.0_rc1"],
+)
+def test_parse_tool_version_rejects_a_suffixed_version(reported: str) -> None:
+    """A prerelease or other suffix cannot masquerade as its base version."""
+    with pytest.raises(ProverToolError, match="could not parse Kani version"):
+        parse_tool_version(
+            f"Kani Rust Verifier {reported} (cargo plugin)\n",
+            tool_name="Kani",
+        )
+
+
+def test_parse_tool_version_rejects_a_suffixed_first_token() -> None:
+    """A later standalone version cannot repair an earlier suffixed token."""
+    output = "Kani Rust Verifier 0.61.0-rc1\nCBMC 0.61.0\n"
+
+    with pytest.raises(ProverToolError, match="could not parse Kani version"):
+        parse_tool_version(output, tool_name="Kani")
+
+
 def test_expected_sha256_uses_archive_column(tmp_path: Path) -> None:
     """Checksum lookup matches the archive column exactly."""
     checksum_file = tmp_path / "SHA256SUMS"

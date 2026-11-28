@@ -354,3 +354,55 @@ def test_install_kani_compile_route_rejects_a_version_mismatch(
                 should_compile=True,
             ),
         )
+
+
+@pytest.mark.parametrize(
+    "reported",
+    ["0.68.0-rc1", "0.68.0+meta", "0.68.0suffix"],
+)
+def test_install_kani_compile_route_rejects_a_suffixed_version(
+    tmp_path: Path,
+    cmd_mox: CmdMox,
+    reported: str,
+) -> None:
+    """The compile route cannot accept a prerelease as the selected release."""
+    version_file = tmp_path / "tools" / "kani" / "VERSION"
+    version_file.parent.mkdir(parents=True)
+    version_file.write_text("0.68.0\n", encoding="utf-8")
+
+    def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
+        """Answer the version probe with a suffixed version."""
+        if invocation.args == ["kani", "--version"]:
+            return (f"Kani Rust Verifier {reported} (cargo plugin)\n", "", 0)
+        return ("", "", 0)
+
+    cmd_mox.stub("cargo").runs(cargo_handler)
+
+    with pytest.raises(ProverToolError, match="could not parse Kani version"):
+        install_kani(
+            KaniInstallOptions(
+                paths=KaniPaths(repo_root=tmp_path),
+                should_compile=True,
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    "reported",
+    ["0.68.0-rc1", "0.68.0+meta", "0.68.0suffix"],
+)
+def test_check_kani_version_rejects_a_suffixed_version(
+    tmp_path: Path,
+    cmd_mox: CmdMox,
+    reported: str,
+) -> None:
+    """A prerelease cannot satisfy the expected MAJOR.MINOR.PATCH version."""
+    version_file = tmp_path / "tools" / "kani" / "VERSION"
+    version_file.parent.mkdir(parents=True)
+    version_file.write_text("0.68.0\n", encoding="utf-8")
+    cmd_mox.mock("cargo").with_args("kani", "--version").returns(
+        stdout=f"Kani Rust Verifier {reported} (cargo plugin)\nCBMC 6.11.0\n",
+    )
+
+    with pytest.raises(ProverToolError, match="could not parse Kani version"):
+        check_kani_version(KaniCheckOptions(paths=KaniPaths(repo_root=tmp_path)))
