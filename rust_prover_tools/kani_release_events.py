@@ -61,16 +61,18 @@ class StageEvent:
     status_of: cabc.Callable[[object], int] | None = None
 
     def selected_release(self) -> str:
-        """Return the release version known when the event is emitted.
+        """Return the release version for this event.
 
         A string release is returned unchanged. A callable release is invoked
-        at emission time, after the stage has run, so validation can name a
-        profile it discovered. Selection failure reports ``unselected``.
+        every time this method is called: normally once while the event is
+        emitted, but a direct caller also triggers it. The callable is
+        responsible for returning ``unselected`` when no profile was selected;
+        this method does not substitute a fallback.
 
         Returns
         -------
         str
-            Selected release version or ``unselected``.
+            Selected release version or the callable's fallback.
         """
         return self.release if isinstance(self.release, str) else self.release()
 
@@ -103,6 +105,12 @@ def emit_stage_event(
     Returns
     -------
     None
+
+    Raises
+    ------
+    Exception
+        An exception from the release callback propagates before the record is
+        written, so no record is produced for that stage.
     """
     logger.info(
         "Kani execution stage completed",
@@ -142,15 +150,19 @@ def observe_stage[T](
     Raises
     ------
     CommandFailedError
-        Re-raised after classification by exit status.
+        Re-raised from `operation` after classification by exit status.
     ProverToolError
-        Re-raised after classification as validation.
+        Re-raised from `operation` after classification as validation.
     Exception
-        Any other exception is re-raised after classification as unexpected.
+        Any other exception from `operation` is re-raised after classification
+        as unexpected. An exception from `status_of` or from the release
+        callback propagates unchanged; a callback exception can replace one
+        already propagating from `operation`.
 
     Notes
     -----
-    Every outcome emits exactly one INFO record. The optional `status_of`
+    Each attempted emission logs at INFO when the supplied logger is enabled.
+    A disabled or filtered logger produces no record. The optional `status_of`
     adapter converts a successful result into an exit status; without it,
     success is assumed. Exception text is never recorded.
     """
