@@ -767,6 +767,9 @@ The remaining runtime observations are:
 - The negative control compiles with the 0.68.0 toolchain (exit zero) and still
   fails with `E0658` under the 0.67.0 toolchain. That confirms the compiler
   floor moved above Rust 1.93 rather than being a repository effect.
+- The isolated recipe below ran end to end on Linux x86_64 with glibc 2.39.
+  Stable 1.100.1 bootstrapped the isolated Cargo proxy, Kani setup installed
+  `nightly-2026-08-21`, and both version probes succeeded.
 
 The non-Linux-x86_64 targets are digest-pinned for installation only. Their
 runtime ABI, toolchain identity, and proof behaviour were not measured, so
@@ -787,9 +790,10 @@ tar tzf kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz | head
 
 Reproduce the isolated installation with the recipe below.
 `$(command -v rustup)` and `$(command -v cargo)` must name the host rustup and
-Cargo proxies; setup installs the release's declared toolchain into the empty
-`RUSTUP_HOME`. The block downloads and verifies both published archives before
-extracting the frontend.
+Cargo proxies. The recipe installs a minimal stable toolchain as the isolated
+Cargo proxy's bootstrap, then Kani setup installs the release's declared
+nightly toolchain into the same `RUSTUP_HOME`. The block downloads and verifies
+both published archives before extracting the frontend.
 
 ```bash
 (
@@ -811,6 +815,11 @@ extracting the frontend.
     "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3" \
     "$BUNDLE" | sha256sum -c -
   tar xzf "$FRONTEND" -C "$ROOT/bin"
+  HOME="$ROOT/home" CARGO_HOME="$ROOT/cargo" RUSTUP_HOME="$ROOT/rustup" \
+    PATH="$ROOT/cargo/bin:$ROOT/bin:$PATH" \
+    rustup toolchain install stable --profile minimal
+  HOME="$ROOT/home" CARGO_HOME="$ROOT/cargo" RUSTUP_HOME="$ROOT/rustup" \
+    PATH="$ROOT/cargo/bin:$ROOT/bin:$PATH" rustup default stable
   HOME="$ROOT/home" CARGO_HOME="$ROOT/cargo" RUSTUP_HOME="$ROOT/rustup" \
     PATH="$ROOT/cargo/bin:$ROOT/bin:$PATH" cargo kani setup \
     --use-local-bundle "$PWD/$BUNDLE"
