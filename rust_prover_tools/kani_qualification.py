@@ -50,11 +50,18 @@ def _observe_stage[T](
     stage: str,
     operation: cabc.Callable[[], T],
     *,
+    release: str,
     status_of: cabc.Callable[[T], int] | None = None,
 ) -> T:
-    """Run `operation` under one bounded stage event."""
+    """Run `operation` under one bounded stage event.
+
+    `release` must be the version of the profile the caller has selected. A
+    stage that runs before selection reports ``unselected`` so a failed
+    selection never claims an unidentified release.
+    """
     event = StageEvent(
         stage=stage,
+        release=release,
         status_of=typ.cast("cabc.Callable[[object], int] | None", status_of),
     )
     return _emit_stage(event, _LOGGER, operation)
@@ -85,6 +92,8 @@ class QualifiedKaniCommand:
         Validated release root.
     chain : tuple[str, ...]
         Admission wrapper chain the identity probes used.
+    release : str
+        Version of the profile selected from the installation metadata.
     """
 
     spec: CommandSpec
@@ -92,6 +101,7 @@ class QualifiedKaniCommand:
     arguments: tuple[str, ...]
     installation: Path
     chain: tuple[str, ...]
+    release: str
 
     def command(self, arguments: cabc.Sequence[str]) -> CommandSpec:
         """Return one invocation derived from this qualified base.
@@ -178,12 +188,14 @@ def _qualify(
         spec = _observe_stage(
             "validation",
             partial(prepare_kani_command, options, environment),
+            release="unselected",
         )
         root = checked_resolve(options.installation)
     else:
         spec, root = _observe_stage(
             "validation",
             partial(_prepare_installation, options, environment),
+            release="unselected",
         )
     profile = select_release_profile(root)
     chain = admission_chain(environment)
@@ -199,14 +211,20 @@ def _qualify(
                 (*chain, str(root / relative), "--version"),
                 profile.rustc_identity,
             ),
+            release=profile.version,
         )
-    _observe_stage("verifier_identity", partial(_checked_verifier, spec, profile))
+    _observe_stage(
+        "verifier_identity",
+        partial(_checked_verifier, spec, profile),
+        release=profile.version,
+    )
     return QualifiedKaniCommand(
         spec=spec,
         base_argv=(spec.argv[0], "kani"),
         arguments=options.arguments,
         installation=root,
         chain=chain,
+        release=profile.version,
     )
 
 
@@ -266,5 +284,6 @@ def exec_kani(options: KaniExecOptions, environment: cabc.Mapping[str, str]) -> 
     return _observe_stage(
         "proof",
         partial(kani_release.run_command, dc.replace(qualified.spec, echo=True)),
+        release=qualified.release,
         status_of=lambda result: result.exit_code,
     ).exit_code

@@ -491,6 +491,25 @@ other suffix fails the probe, while a sentence-ending period is accepted.
 Extraction is restricted to named archive members with their own size ceilings,
 so a verified archive still cannot write arbitrary paths.
 
+Three supervision decisions were taken while implementing per-harness
+observability. Each is recorded with its rationale in the
+[ExecPlan decision log](execplans/issue-260-upstream-per-harness-kani-observability-and-inspectability-from-cuprum-723.md#decision-log).
+
+- 2026-11-29: the supervisor owns the child's standard output and standard
+  error pipes through Cuprum's `StdioTarget.fd` rather than using Cuprum's line
+  hook, so a partial line is bounded before it is forwarded (D34). See the
+  [ExecPlan decision log](execplans/issue-260-upstream-per-harness-kani-observability-and-inspectability-from-cuprum-723.md#decision-log).
+- 2026-11-29: one Kani grammar is registered, for 0.67.0, and the live
+  scanner, offline parser, and selector policy all read it. An installation or
+  banner naming another release is refused rather than guessed at (D2, D39).
+  See the
+  [ExecPlan decision log](execplans/issue-260-upstream-per-harness-kani-observability-and-inspectability-from-cuprum-723.md#decision-log).
+- 2026-11-29: the host-memory watchdog is configurable policy rather than a
+  fixed safety device. `SupervisionConfig` defaults to a 1,024 MiB floor and
+  represents a disabled watchdog as `None`, while the CLI spells it
+  `--no-watchdog` (D7). See the
+  [ExecPlan decision log](execplans/issue-260-upstream-per-harness-kani-observability-and-inspectability-from-cuprum-723.md#decision-log).
+
 ## Operational notes
 
 The Verus installer's final delete-and-move operation is not atomic. Concurrent
@@ -634,11 +653,12 @@ finalizes the available report, and returns the signal status.
 The CLI contract tests inject the composition root, so they cover route
 exclusivity, selection conflicts, drift, interruption, exit mapping, and a
 closed standard output without a live prover. Help output is snapshotted. An
-opt-in live fixture test exercises the real 0.67.0 driver. The command surface
-is unchanged by the producer work. `make kani-snapshot-verify` is an
-operator-facing verification of a produced release, not a CLI command: it
-installs the wheel into a temporary environment and runs the public commands
-against the downloaded assets. The
+opt-in live fixture test exercises the real 0.67.0 driver. The producer work
+adds no public command of its own; the supervised surface is the
+`kani harnesses list` and `kani harnesses run` commands above.
+`make kani-snapshot-verify` is an operator-facing verification of a produced
+release, not a CLI command: it installs the wheel into a temporary environment
+and runs the public commands against the downloaded assets. The
 [operations runbook](kani-snapshot-operations.md) owns that procedure and the
 evidence it requires.
 

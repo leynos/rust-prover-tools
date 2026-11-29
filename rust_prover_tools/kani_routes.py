@@ -19,7 +19,6 @@ from rust_prover_tools.kani_cli_grammar import KaniGrammar, grammar_for
 from rust_prover_tools.kani_inventory import InventoryHarness, compose_arguments
 from rust_prover_tools.kani_qualification import qualify_kani_installation
 from rust_prover_tools.kani_release import (
-    KANI_RELEASE_VERSION,
     KaniExecOptions,
     validate_kani_arguments,
 )
@@ -179,11 +178,14 @@ def _prepare_legacy(
     environ: cabc.Mapping[str, str],
     directory: Path,
 ) -> PreparedRoute:
-    """Qualify the legacy release, its identities, and its environment.
+    """Qualify the legacy release, its identities, and its grammar.
 
     The route carries its own environment when one was supplied; otherwise this
     function uses the caller's provider, so qualification consumes exactly one
-    mapping and never reads the process environment itself.
+    mapping and never reads the process environment itself. The grammar is
+    resolved from the release the installation itself admits, not from the
+    adapter's default, so an admitted release with no registered grammar is
+    refused before any harness runs.
     """
     inherited = route.environment if route.environment is not None else environ
     environment = dict(inherited)
@@ -191,7 +193,7 @@ def _prepare_legacy(
         KaniExecOptions(route.installation, directory, ()),
         environment,
     )
-    grammar = grammar_for(KANI_RELEASE_VERSION)
+    grammar = grammar_for(qualified.release)
 
     def build(harness: InventoryHarness) -> LaunchCommand:
         """Compose one legacy invocation for `harness`."""

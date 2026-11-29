@@ -38,6 +38,7 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
     from rust_prover_tools.commands import CommandSpec
+    from rust_prover_tools.kani_release_profile import KaniReleaseProfile
 
 
 @pytest.fixture
@@ -83,6 +84,21 @@ def _identity_runner(
         if program.endswith("kani-driver"):
             return CommandResult("kani 0.67.0\n", "", 0)
         return CommandResult("rustc 1.93.0-nightly (53732d5e0 2025-11-20)\n", "", 0)
+
+    return run
+
+
+def _profile_identity_runner(
+    profile: KaniReleaseProfile,
+) -> cabc.Callable[[CommandSpec], CommandResult]:
+    """Return a command double that answers with one profile's identities."""
+
+    def run(spec: CommandSpec) -> CommandResult:
+        """Answer one identity probe with the selected release's output."""
+        program = spec.argv[0]
+        if program.endswith("kani-driver"):
+            return CommandResult(f"{profile.verifier_identities[0]}\n", "", 0)
+        return CommandResult(f"{profile.rustc_identity}\n", "", 0)
 
     return run
 
@@ -145,6 +161,102 @@ def test_exec_kani_keeps_the_documented_stage_order(
         "proof",
     ]
     assert calls[-1][-1] == "--verbose"
+
+
+def test_qualification_events_name_the_selected_release(
+    installed_release: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only stages after profile selection claim the selected release."""
+    events: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        "rust_prover_tools.kani_release.run_command",
+        _identity_runner([]),
+    )
+    monkeypatch.setattr(
+        "rust_prover_tools.kani_release_events.emit_stage_event",
+        lambda event, logger, started, fields: events.append((
+            event.stage,
+            event.selected_release(),
+        )),
+    )
+
+    qualify_kani_installation(
+        KaniExecOptions(installed_release, tmp_path, ()),
+        {"HOME": str(tmp_path)},
+    )
+
+    assert events == [
+        ("validation", "unselected"),
+        ("rustc_identity", "0.67.0"),
+        ("compiler_identity", "0.67.0"),
+        ("verifier_identity", "0.67.0"),
+    ]
+
+
+def test_a_validation_failure_before_selection_stays_unselected(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A release that cannot be resolved must not claim a release name."""
+    events: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        "rust_prover_tools.kani_release.run_command",
+        _identity_runner([]),
+    )
+    monkeypatch.setattr(
+        "rust_prover_tools.kani_release_events.emit_stage_event",
+        lambda event, logger, started, fields: events.append((
+            event.stage,
+            event.selected_release(),
+        )),
+    )
+
+    with pytest.raises(ProverToolError):
+        qualify_kani_installation(
+            KaniExecOptions(tmp_path / "missing", tmp_path, ()),
+            {"HOME": str(tmp_path)},
+        )
+
+    assert events == [("validation", "unselected")]
+
+
+def test_the_legacy_route_refuses_a_release_without_a_registered_grammar(
+    installed_release: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An admitted 0.68.0 installation is refused before a harness runs."""
+    from rust_prover_tools.kani_cli_grammar import UnsupportedKaniGrammarError
+    from rust_prover_tools.kani_release_profile import KANI_RELEASE_PROFILES
+    from rust_prover_tools.kani_routes import LegacyRoute, prepare_route
+
+    profile = next(
+        candidate
+        for candidate in KANI_RELEASE_PROFILES
+        if candidate.version == "0.68.0"
+    )
+    (installed_release / "rustc-version").write_text(
+        f"{profile.rustc_identity}\n", encoding="utf-8"
+    )
+    (installed_release / "rust-toolchain-version").write_text(
+        f"{profile.toolchain}\n", encoding="utf-8"
+    )
+    for runtime in (installed_release / "toolchain/lib").iterdir():
+        runtime.unlink()
+    (installed_release / "toolchain/lib" / profile.llvm_runtime).touch()
+    monkeypatch.setattr(
+        "rust_prover_tools.kani_release.run_command",
+        _profile_identity_runner(profile),
+    )
+
+    with pytest.raises(UnsupportedKaniGrammarError, match=r"0\.68\.0"):
+        prepare_route(
+            LegacyRoute(installation=installed_release, cwd=tmp_path),
+            environ={"HOME": str(tmp_path)},
+            cwd=tmp_path,
+        )
 
 
 def test_the_legacy_route_still_rejects_an_empty_argument_vector(

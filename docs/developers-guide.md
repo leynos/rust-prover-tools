@@ -207,6 +207,19 @@ Feature modules should own workflow behaviour:
   `None`), and CLI path resolution.
 - `rust_prover_tools.observability` for the shared opt-in event helper.
 
+### Lazy package exports
+
+`rust_prover_tools/__init__.py` exposes its public names without importing the
+modules that define them. `_LAZY_NAMES` maps each owning module to the names it
+publishes, `_OWNERS` inverts that map for one lookup, and the module-level
+`__getattr__` imports the owner on first access and writes the result into the
+package globals, so later attribute reads are ordinary dictionary lookups. The
+`TYPE_CHECKING` block imports the same names for static analysers, and
+`__all__` lists them, so a type checker and `from rust_prover_tools import X`
+still see the public surface. Importing the package therefore does not load the
+Kani grammar registry or run its import-time alignment check; import the owning
+module directly when a precise static type or that check matters.
+
 Installer and download boundaries report through
 `log_event(logger, event, **fields)` in `rust_prover_tools.observability`. The
 helper emits one DEBUG record whose payload is an `event_data` mapping. Event
@@ -687,7 +700,23 @@ identifier, LLVM runtime filename, and accepted verifier responses.
 match both. A mixed installation, such as the 0.67.0 compiler with the 0.68.0
 toolchain, matches nothing and is rejected with the qualified versions. Every
 later LLVM, compiler, verifier, and event check uses the selected profile; the
-installation directory name is never treated as evidence.
+installation directory name is never treated as evidence. A prepared harness
+route resolves its grammar from the release qualification admitted, so an
+installation whose profile has no registered grammar is refused during
+preparation, before any harness runs.
+
+`validate_kani_arguments` is the public spelling of the internal validator the
+single-invocation route applies: it refuses an empty vector and any `setup`,
+`--config`, `--profile` or `--manifest-path` route. `prepare_kani_command`
+always applies it. The supervised legacy route calls
+`prepare_kani_installation` instead, which sets `validate_arguments=False` on
+the shared `_prepare_kani_command` switch because the supervisor composes and
+validates one argument vector per harness. Installation, Cargo routing,
+environment construction, and identity checks are otherwise identical. The
+single-invocation route keeps `EnvMode.OVERLAY`, while
+`prepare_kani_installation` returns its command with `EnvMode.REPLACE`, so
+every derived harness command runs under the environment frozen at
+qualification rather than one that could pick up a later host change.
 
 The SDK-child boundary removes only the exact bare `-C instrument-coverage`,
 `--cfg=coverage` and `--cfg=coverage_nightly` atoms, in joined or paired forms.
@@ -1098,6 +1127,15 @@ validation and execution cannot redirect a proof. The probe and the proof both
 route dynamic libraries through the verified toolchain's `lib` directory, and a
 pre-existing `LD_LIBRARY_PATH` entry under another Rustup toolchain is dropped
 rather than inherited.
+
+`check_active_snapshot` takes an optional keyword-only `environment`. When the
+caller supplies no custom probe hook, that mapping is bound into the default
+probe, so the compiler identities the check proves are the ones the proof
+command will see; a caller-supplied probe is left untouched.
+`validate_forwarded_args` refuses `--manifest-path`, `--config` and
+`--profile`, in both the separate-value and `--flag=value` spellings, before
+execution, because each would replace the generation's validated Cargo routing.
+It also refuses the upstream setup command and the Lean backend selection.
 
 The snapshot CLI uses `config=()` on its sub-applications so Cyclopts does not
 inherit generic `INPUT_*` bindings. `run` must keep `Path` as a runtime import

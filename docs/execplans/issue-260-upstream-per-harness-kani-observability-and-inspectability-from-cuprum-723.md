@@ -7,10 +7,10 @@ be kept up to date as work proceeds.
 
 Status: DELIVERED. main's #264 parser is adopted and this branch's supervision
 is layered on it, with main merged in, including its profile-based Kani 0.67.0
-and 0.68.0 release registry. The branch head is `4176b26`. The full
-deterministic gate reports 3,644 passed and 27 skipped at that head; `make all`
+and 0.68.0 release registry. The branch head is `d130146`. The full
+deterministic gate reports 3,647 passed and 27 skipped at that head; `make all`
 counts collected outcomes, so a passing run and its skips are separate. The
-opt-in live Kani fixture passes at the same head: 2 passed in 278.72 s.
+opt-in live Kani fixture passes at the same head: 2 passed in 350.84 s.
 
 Branch:
 `issue-260-upstream-per-harness-kani-observability-and-inspectability-from-cuprum-723`
@@ -1803,7 +1803,9 @@ class StreamingLines: ...
 async def run_supervised(
     specs: Sequence[HarnessSpec],
     config: SupervisionConfig,
-    environment: SupervisorEnvironment,
+    environment: RunEnvironment,
+    *,
+    run_id: str | None = None,
 ) -> RunReport: ...
 
 

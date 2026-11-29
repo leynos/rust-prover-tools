@@ -100,11 +100,12 @@ reviewed pin, manifest and attestation checks these commands perform.
 ### Supervised harness execution
 
 List the resolved per-harness inventory as JSON, then run every selected proof
-in its own invocation under supervision:
+in its own invocation under supervision. Replace `<your-package>` with a
+package name from the repository under test:
 
 ```bash
-prover-tools kani harnesses list --repo-root . --package cuprum-native-io
-prover-tools kani harnesses run --repo-root . --package cuprum-native-io \
+prover-tools kani harnesses list --repo-root . --package <your-package>
+prover-tools kani harnesses run --repo-root . --package <your-package> \
   --installation "$HOME/.kani/kani-0.67.0" --cwd .
 ```
 
