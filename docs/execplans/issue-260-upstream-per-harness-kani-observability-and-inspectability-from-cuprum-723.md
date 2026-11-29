@@ -820,20 +820,9 @@ listed below.
 - Record batch `fd01bfd` — complete, documentation only. The roadmap records
   the full-review head.
 
-Open: the ten full-review test-strength comments that the batches did not close.
-
-- The disappearing-process setup in `test_supervision_resources.py`.
-- The sampling-time sequence in `test_supervision_runner.py`.
-- The `settle_within` release in `test_supervision_witness_support.py`.
-- The recorded spool-read and `run-finish` write attempts in the split
-  teardown modules.
-- The zero-exit `PASSED` recovery for `_UnclosableAdapter`.
-- The supervised timeout-close case in the classifier tests.
-- `_abandon` for exceptional collection exits in
-  `tests/test_supervision_process_witness.py`.
-
-(The cancellation-test release and the callback child's PID absence were closed
-at `1680138`.)
+All 31 full-review comments are now closed: the ten test-strength comments were
+closed in the final batch at the head recorded above. The branch is ready for
+an incremental approval review.
 
 ## Surprises & discoveries
 
