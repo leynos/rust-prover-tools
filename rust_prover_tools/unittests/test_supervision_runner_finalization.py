@@ -218,10 +218,11 @@ async def test_a_custom_sink_failure_does_not_replace_a_cancellation() -> None:
     """
     ready = asyncio.Event()
     launcher = ScriptedLauncher(script=Script(block=True), ready=ready)
+    sink = _FailsOnRunFinishWith(RuntimeError("sink broke"))
     environment = _environment(
         launcher,
         VirtualClock(),
-        sinks=Diagnostics(jsonl=_FailsOnRunFinishWith(RuntimeError("sink broke"))),
+        sinks=Diagnostics(jsonl=sink),
     )
     task = asyncio.create_task(
         run_supervised((spec(),), _config(timeout_seconds=600.0), environment)
@@ -232,6 +233,8 @@ async def test_a_custom_sink_failure_does_not_replace_a_cancellation() -> None:
     with pytest.raises(asyncio.CancelledError):
         await task
 
+    assert sink.attempted, "the closing record was never written"
+
 
 class _FailsOnRunFinishWith:
     """A JSONL sink that raises a chosen exception on the closing record."""
@@ -239,6 +242,7 @@ class _FailsOnRunFinishWith:
     def __init__(self, error: BaseException) -> None:
         """Remember the failure to raise."""
         self._error = error
+        self.attempted = False
 
     @property
     def offset(self) -> int:
@@ -246,8 +250,9 @@ class _FailsOnRunFinishWith:
         return 0
 
     def write(self, record: dict[str, object]) -> None:
-        """Raise on the closing record."""
+        """Record the closing write attempt, then raise."""
         if record.get("record") == "run-finish":
+            self.attempted = True
             raise self._error
 
     def flush(self) -> None:

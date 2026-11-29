@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
+import dataclasses as dc
+import json
 import typing as typ
 
 import pytest
 
 from rust_prover_tools.supervision import (
+    Diagnostics,
     ExecutionStatus,
     HarnessSpec,
+    MemorySink,
     OutputLine,
     ProofVerdict,
     StopReason,
+    run_supervised,
 )
+from rust_prover_tools.supervision.config import DiagnosticSinks
 from rust_prover_tools.supervision.kani import (
     KaniAdapter,
     KaniObserver,
@@ -25,9 +32,27 @@ from rust_prover_tools.unittests.kani_harness_classifier_support import (
     _observer,
     _RecordingSpool,
 )
-from rust_prover_tools.unittests.supervision_doubles import VirtualClock
+from rust_prover_tools.unittests.supervision_doubles import (
+    Script,
+    ScriptedCgroup,
+    ScriptedLauncher,
+    VirtualClock,
+)
+from rust_prover_tools.unittests.supervision_runner_support import (
+    config as _config,
+)
+from rust_prover_tools.unittests.supervision_runner_support import (
+    environment as _environment,
+)
 
 if typ.TYPE_CHECKING:
+    from pathlib import Path
+
+    from rust_prover_tools.supervision import (
+        AttemptEvidence,
+        HarnessClassification,
+    )
+    from rust_prover_tools.supervision.kani import KaniObservation
     from rust_prover_tools.supervision.kani_observer import TemporaryKaniSpool
 
 
@@ -172,47 +197,77 @@ def test_a_stopped_attempt_releases_its_spool() -> None:
     observer.close()
 
 
-def test_a_spool_close_failure_does_not_replace_a_stop() -> None:
+def test_a_supervised_timeout_close_failure_keeps_the_stop(
+    tmp_path: Path,
+) -> None:
     """A cleanup failure while stopping is suppressed, not substituted.
 
-    The observation is finished before the spool is released, so a stop must
-    still report the reason and detail it already holds even when the close at
-    the attempt boundary fails.
+    The attempt owns the observer, so the timeout is exercised through the
+    supervised attempt boundary rather than by closing an observation the test
+    already finished. The stop and its original detail must survive the
+    cleanup failure, which still reaches the caller.
     """
+    attempts: list[int] = []
 
     class _FailingClose(KaniObserver):
-        """An observer whose spool cleanup fails."""
+        """An observer whose spool cleanup fails and records the attempt."""
 
         def close(self) -> None:
-            """Fail as a closed spool file would."""
+            """Record the attempt, then fail as a closed spool file would."""
+            attempts.append(1)
             msg = "the spool could not be closed"
             raise OSError(msg)
 
     observer = _FailingClose()
-    clock = VirtualClock()
-    for line in (
-        "Kani Rust Verifier 0.67.0 (cargo plugin)",
-        "Checking harness harnesses::verified...",
-    ):
-        observer.observe(
-            OutputLine(
-                stream="stdout",
-                text=line,
-                timestamp_utc=clock.now(),
-                elapsed_seconds=0.0,
-            )
-        )
-    evidence = _evidence(
-        "harnesses::verified",
-        stop=StopReason.TIMEOUT,
-        exit_code=None,
-        detail="timed out after 30s",
+
+    class _InjectedObserverAdapter:
+        """Use the real classifier with an injected observer."""
+
+        def __init__(self) -> None:
+            """Keep the real Kani classifier for the attempt's evidence."""
+            self._classifier = KaniAdapter(version="0.67.0")
+
+        def observer(self, spec: HarnessSpec) -> KaniObserver:
+            """Return the observer whose close fails."""
+            del spec
+            return observer
+
+        def classify(
+            self,
+            evidence: AttemptEvidence,
+            observation: KaniObservation,
+        ) -> HarnessClassification:
+            """Classify through the real adapter."""
+            return self._classifier.classify(evidence, observation)
+
+    report_path = tmp_path / "report.json"
+    config = dc.replace(
+        _config(timeout_seconds=1.0, sample_interval_seconds=0.5),
+        sinks=DiagnosticSinks(report_path=report_path),
+    )
+    environment = _environment(
+        ScriptedLauncher(script=Script(block=True)),
+        VirtualClock(),
+        # No cgroup evidence, so the timeout detail is the deadline's own text.
+        cgroup=ScriptedCgroup(path=None),
+        sinks=Diagnostics(jsonl=MemorySink()),
+        adapter=_InjectedObserverAdapter(),
     )
 
-    classification = KaniAdapter().classify(evidence, _finish(observer))
+    with pytest.raises(OSError, match="could not be closed"):
+        asyncio.run(
+            run_supervised(
+                (HarnessSpec("alpha", "harnesses::verified"),),
+                config,
+                environment,
+            )
+        )
 
-    assert classification.status is ExecutionStatus.TIMED_OUT
-    assert classification.detail == "timed out after 30s"
+    assert attempts == [1], "the attempt did not close its observer"
+    document = json.loads(report_path.read_text(encoding="utf-8"))
+    (result,) = typ.cast("list[dict[str, object]]", document["results"])
+    assert result["status"] == "timed-out"
+    assert result["detail"] == "harness exceeded its 1-second budget"
 
 
 def test_a_spool_failure_is_recorded_rather_than_raised(

@@ -41,9 +41,11 @@ from rust_prover_tools.unittests.supervision_runner_support import (
 from rust_prover_tools.unittests.supervision_runner_support import (
     environment as _environment,
 )
+from rust_prover_tools.unittests.supervision_runner_teardown_support import (
+    _UnreadableSpool,
+)
 
 if typ.TYPE_CHECKING:
-    import collections.abc as cabc
     from pathlib import Path
 
     from rust_prover_tools.supervision import (
@@ -271,21 +273,6 @@ def test_the_report_writer_is_injected_without_touching_the_filesystem(
     assert not report_path.exists()
 
 
-class _UnreadableSpool:
-    """A spool that accepts writes but fails when the log is read back."""
-
-    def write(self, text: str) -> None:
-        """Accept one piece of the log; the failure is on read."""
-
-    def lines(self) -> cabc.Iterator[str]:
-        """Fail as a flush or read failure would."""
-        msg = "the spool could not be read"
-        raise OSError(msg)
-
-    def close(self) -> None:
-        """Release nothing."""
-
-
 def test_an_unreadable_spool_is_classified_as_an_evidence_error(
     tmp_path: Path,
 ) -> None:
@@ -302,6 +289,7 @@ async def _unreadable_spool_scenario(tmp_path: Path, *, cancel: bool) -> None:
     """Run one attempt whose spool cannot be read back."""
     from rust_prover_tools.supervision.kani import KaniAdapter
 
+    attempts: list[int] = []
     clock = VirtualClock()
     ready = asyncio.Event()
     launcher = ScriptedLauncher(
@@ -324,7 +312,7 @@ async def _unreadable_spool_scenario(tmp_path: Path, *, cancel: bool) -> None:
         sinks=Diagnostics(jsonl=jsonl),
         adapter=KaniAdapter(
             version="0.67.0",
-            spool_factory=_UnreadableSpool,
+            spool_factory=lambda: _UnreadableSpool(attempts),
         ),
     )
 
@@ -346,6 +334,7 @@ async def _unreadable_spool_scenario(tmp_path: Path, *, cancel: bool) -> None:
         record for record in jsonl.records if record["record"] == "harness-finish"
     )
     assert finish["status"] == "interrupted"
+    assert attempts, "the cancelled attempt never read the spool"
 
 
 def test_a_monitor_fault_survives_an_unreadable_spool(tmp_path: Path) -> None:
@@ -366,6 +355,7 @@ async def _monitor_fault_with_unreadable_spool_scenario(tmp_path: Path) -> None:
             msg = "probe failed"
             raise RuntimeError(msg)
 
+    attempts: list[int] = []
     clock = VirtualClock()
     jsonl = MemorySink()
     report_path = tmp_path / "report.json"
@@ -383,7 +373,10 @@ async def _monitor_fault_with_unreadable_spool_scenario(tmp_path: Path) -> None:
         clock,
         probe=_FailingProbe(),
         sinks=Diagnostics(jsonl=jsonl),
-        adapter=KaniAdapter(version="0.67.0", spool_factory=_UnreadableSpool),
+        adapter=KaniAdapter(
+            version="0.67.0",
+            spool_factory=lambda: _UnreadableSpool(attempts),
+        ),
     )
 
     with pytest.raises(RuntimeError, match="probe failed"):
@@ -394,6 +387,7 @@ async def _monitor_fault_with_unreadable_spool_scenario(tmp_path: Path) -> None:
     )
     assert finish["status"] == "interrupted"
     assert finish["stop_reason"] == "interrupted"
+    assert attempts, "the faulted attempt never read the spool"
     document = json.loads(report_path.read_text(encoding="utf-8"))
     validate_report_document(document)
     results = typ.cast("list[dict[str, object]]", document["results"])

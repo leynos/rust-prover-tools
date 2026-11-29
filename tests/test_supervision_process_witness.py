@@ -91,6 +91,15 @@ def _collect(
     except subprocess.TimeoutExpired:
         _abandon(process, tmp_path)
         raise subprocess.TimeoutExpired(process.args, timeout) from None
+    except BaseException as error:
+        # Any other failure to collect, including KeyboardInterrupt, leaves
+        # this call owning the runner's group and pipes. Cleanup must not
+        # replace the exception the caller needs to see.
+        try:
+            _abandon(process, tmp_path)
+        except BaseException as cleanup:  # ruff: ignore[blind-except] - preserve it
+            error.add_note(f"abandoning the case also failed: {cleanup}")
+        raise
     if process.returncode != 0:
         # A watchdog exit or an assertion failure can leave the case's child
         # running; the parent, not the case, owns that cleanup.

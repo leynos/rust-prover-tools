@@ -45,10 +45,14 @@ def test_a_stuck_settlement_fails_within_its_deadline() -> None:
     async def scenario() -> None:
         """Require the helper to fail, then let the stuck task finish."""
         handle = _StuckHandle()
-        with pytest.raises(AssertionError, match="did not stop"):
-            await settle_within(handle, deadline=0.02)
-        assert handle.stopped
-        handle.released.set()
+        try:
+            with pytest.raises(AssertionError, match="did not stop"):
+                await settle_within(handle, deadline=0.02)
+            assert handle.stopped
+        finally:
+            # Release only after the assertions above, but always release: a
+            # failing expectation must not leave the settle task pending.
+            handle.released.set()
         # Let the cancelled settle task observe the release before the loop
         # shuts down, so the failure path cannot leave it pending.
         await asyncio.sleep(0)

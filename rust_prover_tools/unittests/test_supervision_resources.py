@@ -94,8 +94,9 @@ def test_group_rss_skips_a_process_that_disappears(tmp_path: Path) -> None:
     child.mkdir()
     (child / "stat").write_text(_stat(1234, 1234, 10), encoding="utf-8")
     gone = proc / "5678"
+    # A process that exits before its stat is read leaves the directory behind
+    # but no stat file; this models that disappearance without a parse failure.
     gone.mkdir()
-    (gone / "stat").write_text("not a stat line", encoding="utf-8")
 
     assert sum_group_rss(1234, proc=proc).value == 10 * _PAGE
 

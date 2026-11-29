@@ -360,7 +360,18 @@ async def _orphaned_close_failure_scenario(
         record for record in jsonl.records if record["record"] == "harness-finish"
     ]
     assert finish, "the completed attempt was erased by the close failure"
+    (record,) = finish
+    assert record["package"] == identity.package
+    assert record["harness"] == identity.harness
+    assert record["attempt"] == identity.attempt
+    assert record["status"] == "passed"
+    assert record["exit_code"] == 0
     document = json.loads(report_path.read_text(encoding="utf-8"))
     results = typ.cast("list[dict[str, object]]", document["results"])
     assert results, "the report has no results"
-    assert results[0]["status"] == "interrupted"
+    (result,) = results
+    assert result["package"] == identity.package
+    assert result["harness"] == identity.harness
+    assert result["attempt"] == identity.attempt
+    assert result["status"] == "passed"
+    assert result["exit_code"] == 0

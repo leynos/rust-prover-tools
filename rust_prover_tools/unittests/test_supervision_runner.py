@@ -8,8 +8,10 @@ import typing as typ
 from rust_prover_tools.supervision import (
     Diagnostics,
     ExecutionStatus,
+    HarnessSpec,
     Measurement,
     MemorySink,
+    ResourceSample,
     RunOutcome,
     StopReason,
     run_supervised,
@@ -33,6 +35,9 @@ from rust_prover_tools.unittests.supervision_runner_support import (
 from rust_prover_tools.unittests.supervision_runner_support import (
     environment as _environment,
 )
+
+if typ.TYPE_CHECKING:
+    import datetime as dt
 
 
 @_async_test
@@ -248,7 +253,38 @@ async def test_the_monitor_samples_at_the_configured_interval() -> None:
     """Sample and heartbeat thresholds are elapsed times, not sleep durations."""
     clock = VirtualClock()
     sleeper = VirtualSleeper(clock)
-    probe = ScriptedProbe()
+
+    class _TimedProbe:
+        """A probe that records the virtual clock at each sample call."""
+
+        def __init__(self) -> None:
+            """Start with no samples recorded."""
+            self.times: list[float] = []
+            self._inner = ScriptedProbe()
+
+        @property
+        def samples(self) -> list[ResourceSample]:
+            """The samples the inner probe produced."""
+            return self._inner.samples
+
+        def sample(
+            self,
+            spec: HarnessSpec,
+            *,
+            group_id: int | None,
+            started_at: dt.datetime,
+            started_monotonic: float,
+        ) -> ResourceSample:
+            """Record when the monitor sampled, then measure."""
+            self.times.append(clock.monotonic())
+            return self._inner.sample(
+                spec,
+                group_id=group_id,
+                started_at=started_at,
+                started_monotonic=started_monotonic,
+            )
+
+    probe = _TimedProbe()
     environment = _environment(
         ScriptedLauncher(script=Script(block=True), clock=clock),
         clock,
@@ -267,7 +303,9 @@ async def test_the_monitor_samples_at_the_configured_interval() -> None:
     )
 
     assert sleeper.calls[:3] == [2.0, 2.0, 2.0]
-    assert len(probe.samples) >= 3
+    # The timeout tick samples too, so the third call is at the deadline.
+    assert probe.times == [2.0, 4.0, 6.0]
+    assert len(probe.samples) == 3
 
 
 @_async_test

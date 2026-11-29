@@ -8,12 +8,16 @@ from rust_prover_tools.supervision import (
     ExecutionStatus,
     HarnessClassification,
     HarnessSpec,
+    ProofVerdict,
     ResourceSample,
 )
 from rust_prover_tools.unittests.supervision_runner_support import NullObserver
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
     import datetime as dt
+
+    from rust_prover_tools.supervision import AttemptEvidence
 
 
 class _ProbeFailedError(RuntimeError):
@@ -40,6 +44,26 @@ class _ExplodingProbe:
         raise _ProbeFailedError
 
 
+class _UnreadableSpool:
+    """A spool that accepts writes but fails when the log is read back."""
+
+    def __init__(self, attempts: list[int]) -> None:
+        """Record each read attempt in the caller's list."""
+        self._attempts = attempts
+
+    def write(self, text: str) -> None:
+        """Accept one piece of the log; the failure is on read."""
+
+    def lines(self) -> cabc.Iterator[str]:
+        """Record the read attempt, then fail as a flush failure would."""
+        self._attempts.append(1)
+        msg = "the spool could not be read"
+        raise OSError(msg)
+
+    def close(self) -> None:
+        """Release nothing."""
+
+
 class _UnclosableObserver(NullObserver):
     """An observer whose cleanup always fails."""
 
@@ -59,9 +83,14 @@ class _UnclosableAdapter:
 
     def classify(
         self,
-        evidence: object,
+        evidence: AttemptEvidence,
         observation: object,
     ) -> HarnessClassification:
-        """Report the attempt as interrupted; the test is about its close."""
-        del evidence, observation
+        """Report a clean exit as PASSED; the test is about its close."""
+        del observation
+        if evidence.exit_code == 0:
+            return HarnessClassification(
+                status=ExecutionStatus.PASSED,
+                proof_verdict=ProofVerdict.PASSED,
+            )
         return HarnessClassification(status=ExecutionStatus.INTERRUPTED)
