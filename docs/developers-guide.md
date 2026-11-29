@@ -1210,7 +1210,9 @@ responsibility rather than by prover:
   `exec_kani` entry point keeps its stage order and delegates here.
 - `rust_prover_tools.kani_snapshot.run` exposes `prepare_snapshot_proof` and
   `QualifiedSnapshotProof` so a supervised snapshot run reads one activation
-  and builds one proof environment.
+  and builds one proof environment. `frozen_proof_environment` derives that
+  environment once from the copied activation context, so the probe and the
+  proof command cannot disagree about the environment they saw.
 - `rust_prover_tools.supervision` is prover-neutral. Its protocols module
   names every injectable seam: clocks, launchers, resource probes, cgroup
   readers, interrupt sources, sleepers, and evidence sinks. `RunEnvironment`
@@ -1219,6 +1221,10 @@ responsibility rather than by prover:
   per-phase overrides a consumer passes explicitly
   (`KaniPreparationDependencies` and `KaniExecutionDependencies`). The tests
   substitute each through those protocols rather than patching the runner.
+- `rust_prover_tools.supervision.stream_lines` is `BoundedLineSplitter`: the
+  byte-bounded line assembler that the pipe drain and the Kani spool share. A
+  line without a terminator is capped rather than accumulated, and the splitter
+  reports truncation without losing the following line.
 - `rust_prover_tools.supervision.run_environment` names the injected
   dependencies of one run in three purpose-shaped values:
   `ExecutionEnvironment` holds the clock, launcher, resource probe, cgroup
@@ -1296,9 +1302,10 @@ responsibility rather than by prover:
   composes and validates each argv, runs the supervisor, and returns a
   `KaniHarnessRun`.
 - `rust_prover_tools.supervision.destinations` resolves evidence destinations
-  and refuses two roles that name one file, including symlink and hard-link
-  aliases. The rule needs filesystem identity, so it lives beside the adapters
-  and never inside the policy value object.
+  through `require_distinct_destinations`, which refuses two roles that name
+  one file, including symlink and hard-link aliases. The rule needs filesystem
+  identity, so it lives beside the adapters and never inside the policy value
+  object.
 - `rust_prover_tools.kani_destinations` is the CLI adapter between the
   destination and policy flags and the filesystem: it validates the policy,
   refuses two roles that name one file, refuses a JSONL or report destination

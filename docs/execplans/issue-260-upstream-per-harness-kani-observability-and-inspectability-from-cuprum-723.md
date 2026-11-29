@@ -5,18 +5,12 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DELIVERED, with the final incremental full-review applied in this
-candidate. main's #264 parser is adopted and this branch's supervision is
-layered on it and main is merged in. The branch head is `fd01bfd`; the last
-full deterministic gate reports 3,518 passed and 20 skipped at code head
-`242d5e0`, and `make all` counts collected outcomes, so a passing run and its
-skips are separate. The last recorded opt-in live Kani 0.67.0 fixture passed at
-`9b02a83`: 2 passed in 4.16 s; it has not been re-run for this candidate. This
-candidate's focused validation on top of `fd01bfd` ran 261 tests in 11.15 s
-across the supervision and inventory set and 92 tests in 2.33 s on the directly
-touched modules, with no failures, and `ruff format --check`, `ruff check`,
-`ty check rust_prover_tools tests` and `pylint --rcfile=pyproject.toml` are
-clean; the planner re-gates `make all` at the eventual commit.
+Status: DELIVERED. main's #264 parser is adopted and this branch's supervision
+is layered on it, with main merged in, including its profile-based Kani 0.67.0
+and 0.68.0 release registry. The branch head is `4176b26`. The full
+deterministic gate reports 3,644 passed and 27 skipped at that head; `make all`
+counts collected outcomes, so a passing run and its skips are separate. The
+opt-in live Kani fixture passes at the same head: 2 passed in 278.72 s.
 
 Branch:
 `issue-260-upstream-per-harness-kani-observability-and-inspectability-from-cuprum-723`
@@ -806,10 +800,10 @@ another full review until the programme is complete.
 
 ## Full-review programme status
 
-Batches one to three are complete at `fd01bfd`. Together they closed twenty of
-the review's 31 actionable comments; the process-witness publication-cleanup
-comment was already satisfied at the reviewed head, and ten test-strength
-comments remained open.
+Batches one to three are complete at `fd01bfd`, and incremental review
+`6092727650` is closed at `1680138`. Together they closed twenty-one of the
+full review's 31 actionable comments; ten test-strength comments remain open,
+listed below.
 
 - Production batch `242d5e0` — complete, 3,518 passed and 20 skipped. Closed
   the ExecPlan stopped-verdict and `classify` findings, the migration guide's
@@ -826,24 +820,20 @@ comments remained open.
 - Record batch `fd01bfd` — complete, documentation only. The roadmap records
   the full-review head.
 
-Open at the current candidate:
+Open: the ten full-review test-strength comments that the batches did not close.
 
-- Incremental review `6092727650`: the seven inline findings and the Developer
-  Documentation check. This candidate applies all eight: the snapshot-route
-  version note, unhashable callable signal handlers, raw simple `cfg`
-  predicates, the cancelled-waiter guard in `_drive`, the synthetic
-  truncated-observation test, the two teardown releases, the real-process PID
-  assertion, and the Status/Progress reconciliation.
-- The ten full-review test-strength comments the batches did not close: the
-  disappearing-process setup in `test_supervision_resources.py`; the
-  sampling-time sequence in `test_supervision_runner.py`; the `settle_within`
-  release in `test_supervision_witness_support.py`; recorded spool-read and
-  `run-finish` write attempts in the split teardown modules; the zero-exit
-  `PASSED` recovery for `_UnclosableAdapter` and the supervised timeout-close
-  case in the classifier tests; and `_abandon` for exceptional collection exits
-  in `tests/test_supervision_process_witness.py`. Two of the ten, the
-  cancellation-test release and the callback child's PID absence, are closed by
-  this candidate.
+- The disappearing-process setup in `test_supervision_resources.py`.
+- The sampling-time sequence in `test_supervision_runner.py`.
+- The `settle_within` release in `test_supervision_witness_support.py`.
+- The recorded spool-read and `run-finish` write attempts in the split
+  teardown modules.
+- The zero-exit `PASSED` recovery for `_UnclosableAdapter`.
+- The supervised timeout-close case in the classifier tests.
+- `_abandon` for exceptional collection exits in
+  `tests/test_supervision_process_witness.py`.
+
+(The cancellation-test release and the callback child's PID absence were closed
+at `1680138`.)
 
 ## Surprises & discoveries
 
