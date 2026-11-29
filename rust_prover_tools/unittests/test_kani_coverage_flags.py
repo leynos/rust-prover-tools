@@ -12,9 +12,6 @@ from rust_prover_tools.errors import ProverToolError
 from rust_prover_tools.kani_release import KaniExecOptions, prepare_kani_command
 from rust_prover_tools.kani_release_flags import verification_flags
 from rust_prover_tools.unittests.test_kani_release import (
-    installed_release as installed_release,
-)
-from rust_prover_tools.unittests.test_kani_release import (
     owned_config_discovery as owned_config_discovery,
 )
 

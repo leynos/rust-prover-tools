@@ -140,7 +140,16 @@ Feature modules should own workflow behaviour:
   selects the source-build route in `kani` itself.
 - `rust_prover_tools.kani_binary` for the verified prebuilt Kani install.
 - `rust_prover_tools.kani_archive` for extracting and transactionally
-  publishing the Kani frontend executables.
+  publishing the Kani frontend executables. `extract_frontend` takes a
+  keyword-only `asset` argument defaulting to `KANI_FRONTEND_ASSET` and names
+  that asset in the completion event.
+- `rust_prover_tools.kani_release_profile` for the frozen
+  `KANI_RELEASE_PROFILES` set, `KANI_RELEASE_VERSIONS`, and
+  `select_release_profile`, which matches both installation metadata values to
+  exactly one qualified release.
+- `rust_prover_tools.kani_release_events` for `StageEvent`, `observe_stage`,
+  `emit_stage_event` and `status_class`, the bounded stage events used by the
+  explicit Kani release boundary.
 - `rust_prover_tools.z3` for the pinned Z3 solver install.
 - `rust_prover_tools.verus.install` for Verus release installation.
 - `rust_prover_tools.verus.run` for Verus binary resolution and toolchain
@@ -180,14 +189,22 @@ Feature modules should own workflow behaviour:
   the `--version` probe lives in `verus_run_cli`, which also refuses an extra
   argument that would override a selected Z3 with CVC5.
 - `rust_prover_tools.versions` for pure parsing and pin-file helpers.
-- `rust_prover_tools.binary_assets` for pinned asset manifests.
+  `parse_tool_version` rejects a first version token followed by a prerelease
+  marker, build metadata, or any other alphanumeric suffix, and rejects `X.Y.Z`
+  followed by a period and a digit. A sentence-ending period is accepted.
+- `rust_prover_tools.binary_assets` for pinned asset manifests, including
+  `PREBUILT_KANI_VERSIONS`, the `(version, target)` `KANI_PREBUILT_RELEASES`
+  registry, `KaniPrebuiltRelease`, and
+  `kani_prebuilt_release(version, target)`. A `None` lookup means the requested
+  version or target is not qualified and `--compile` is required.
 - `rust_prover_tools.downloads` for digest pinning and the atomic verified
   store, with HTTPS URL policy in `rust_prover_tools.download_url`, connection
   and redirect policy in `rust_prover_tools.download_transport`, body limits in
   `rust_prover_tools.download_stream`, and the shared deadline budget and
   watchdog in `rust_prover_tools.download_deadline`.
 - `rust_prover_tools.platforms` and `rust_prover_tools.path_resolution` for the
-  shared host check and CLI path resolution.
+  shared host check, `kani_target()` (a registered Rust target triple or
+  `None`), and CLI path resolution.
 - `rust_prover_tools.observability` for the shared opt-in event helper.
 
 Installer and download boundaries report through
@@ -663,6 +680,15 @@ injected flags, and `kani_release_config` validates discovered Cargo inputs.
 `kani_exec_cli` binds the public command without expanding the existing CLI
 module. Keep installation and snapshot lifecycle code separate.
 
+`KANI_RELEASE_PROFILES` is the complete qualified set for Linux x86_64: 0.67.0
+and 0.68.0. Each profile records the exact rustc identity, toolchain
+identifier, LLVM runtime filename, and accepted verifier responses.
+`select_release_profile` reads both metadata files and requires one profile to
+match both. A mixed installation, such as the 0.67.0 compiler with the 0.68.0
+toolchain, matches nothing and is rejected with the qualified versions. Every
+later LLVM, compiler, verifier, and event check uses the selected profile; the
+installation directory name is never treated as evidence.
+
 The SDK-child boundary removes only the exact bare `-C instrument-coverage`,
 `--cfg=coverage` and `--cfg=coverage_nightly` atoms, in joined or paired forms.
 Incomplete paired `--cfg` values fail before execution. Parameterized options,
@@ -673,49 +699,194 @@ compiler/rustdoc admission wrappers, and ensures terminal `-D warnings` without
 deduplicating earlier caller policy.
 
 Cuprum applies an environment overlay. The child therefore receives equivalent
-normalized plain and encoded flags; neither key is claimed to be removed. Kani
-0.67 reads plain flags and synthesizes its own encoded target flags. Its target
-uses the verifier backend; host compilation uses the compiler from the selected
-release's matching toolchain. The child keeps Kani proxy hygiene: inherited
-`toolchains/*/lib` entries are removed because they can load an incompatible
-rustc driver; other inherited paths remain, after the selected matching runtime
-directory. Preserving those competing driver directories would invalidate the
-measured ABI boundary. The selected installation's `toolchain/bin` precedes
-inherited `PATH`, so the driver's `cargo locate-project` uses Cargo from the
-selected release's matching toolchain rather than an unrelated rustup shim. The
-supported toolchain path may be a symlink into rustup's shared toolchain store.
-Direct driver execution bypasses the release proxy's setup path. Kani 0.67
-explicitly assigns its selected compiler for actual compilation; inherited
-`RUSTC` does not override that assignment. Compiler identity queries retain
-each configured wrapper in its original order; genuinely absent wrappers
-require no substitute. Present empty or malformed tool selections fail before
-compiler execution, as do unproved Cargo build/environment fallbacks. The
-caller must keep the selected SDK assets and proof workspace manifests/Cargo
-configuration unchanged throughout the invocation and nested Cargo children.
-Cargo discovery requires non-empty `CARGO_HOME` or `HOME`; the implementation
-uses its injected mapping and never falls back to ambient `Path.home()`.
-Validation does not provide an atomic filesystem snapshot or protect against
-concurrent replacement of SDK binaries/libraries or configuration. Build
-scripts and procedural macros execute normally with caller permissions; this
-route is not a sandbox for untrusted projects and makes no cryptographic
-provenance claim. Never replace this boundary with global loader changes or
-removal of an existing admission wrapper.
+normalized plain and encoded flags; neither key is claimed to be removed. The
+selected driver reads plain flags and synthesizes its own encoded target flags.
+Its target uses the verifier backend; host compilation uses the compiler from
+the selected release's matching toolchain. The child keeps Kani proxy hygiene:
+inherited `toolchains/*/lib` entries are removed because they can load an
+incompatible rustc driver; other inherited paths remain, after the selected
+matching runtime directory. Preserving those competing driver directories would
+invalidate the measured ABI boundary. The selected installation's
+`toolchain/bin` precedes inherited `PATH`, so the driver's
+`cargo locate-project` uses Cargo from the selected release's matching
+toolchain rather than an unrelated rustup shim. The supported toolchain path
+may be a symlink into rustup's shared toolchain store. Direct driver execution
+bypasses the release proxy's setup path. The selected driver explicitly assigns
+its compiler for actual compilation; inherited `RUSTC` does not override that
+assignment. Compiler identity queries retain each configured wrapper in its
+original order; genuinely absent wrappers require no substitute. Present empty
+or malformed tool selections fail before compiler execution, as do unproved
+Cargo build/environment fallbacks. The caller must keep the selected SDK assets
+and proof workspace manifests/Cargo configuration unchanged throughout the
+invocation and nested Cargo children. Cargo discovery requires non-empty
+`CARGO_HOME` or `HOME`; the implementation uses its injected mapping and never
+falls back to ambient `Path.home()`. Validation does not provide an atomic
+filesystem snapshot or protect against concurrent replacement of SDK
+binaries/libraries or configuration. Build scripts and procedural macros
+execute normally with caller permissions; this route is not a sandbox for
+untrusted projects and makes no cryptographic provenance claim. Never replace
+this boundary with global loader changes or removal of an existing admission
+wrapper.
 
 `kani_release` emits one bounded INFO event per completed stage when the host
-application enables logging. It installs no logger or handler and adds no CLI
-logging option. Events contain the stage, release, duration, status class and
-error category; they omit paths, arguments, environment, output and exception
-text. When at least one profile backend is pinned, the override reports a
+application enables logging, through `observe_stage` in
+`rust_prover_tools.kani_release_events`. It installs no logger or handler and
+adds no CLI logging option. Events contain the stage, release, duration, status
+class and error category; they omit paths, arguments, environment, output and
+exception text. `observe_stage` classifies a `CommandFailedError` by exit
+status, a `ProverToolError` as `validation`, and any other exception from the
+operation as `unexpected`. Operation exceptions are re-raised. An exception from
+`status_of` or the release callback propagates unchanged; a callback exception
+can replace one already propagating from the operation and prevents the record
+from being written. Exception text is never recorded. Success uses the optional
+`status_of` adapter to derive a status from the result, defaulting to zero.
+When at least one profile backend is pinned, the override reports a
 `backend_overrides` stage event on the same logger before the enclosing
 validation stage completes, adding the selection, variable and collision
 counts. A repository that selects no backend emits no such event.
+
+## Kani prebuilt release evidence
+
+The prebuilt installer trusts only digests the publisher published. GitHub
+records a SHA-256 digest for every uploaded release asset, and the `digest`
+field returned by the releases API is that record. Every asset listed in
+`binary_assets.py` was downloaded, hashed locally with `sha256sum`, and
+compared with both the API digest and the recorded size. Local identification
+alone does not qualify a release: the API digest is the publisher evidence, and
+the local hash confirms the bytes served.
+
+The qualified releases are Kani 0.67.0 and 0.68.0 on four targets. Kani 0.68.0
+was published on 16 September 2026. The bundle archive stays below the 192 MiB
+ceiling, the frontend archive below 4 MiB, and each extracted frontend member
+below 2 MiB.
+
+| Version | Target                      | Bundle bytes | Bundle MiB | Bundle SHA-256                                                     | Frontend bytes | Frontend SHA-256                                                   |
+| ------- | --------------------------- | ------------ | ---------- | ------------------------------------------------------------------ | -------------- | ------------------------------------------------------------------ |
+| 0.67.0  | `x86_64-unknown-linux-gnu`  | 143387767    | 136.7      | `3b5f7afd3b51603ee720db7bc1bc4fe46b5a4f5d36daad9939c4b4c658b51ac0` | 508164         | `ed2bafc239b834e14c6b66fc4838e342e3bc0b814e548e72ea30e84f83dc0974` |
+| 0.67.0  | `aarch64-unknown-linux-gnu` | 137826806    | 131.4      | `974128f44dd43618a06d21e5fe6d9ff67188de5986fe0bc57b534b0e4639efb9` | 468780         | `bbc9e39f8cbbef694c38a9cfb56f8afad0533e2135236c163f5f11412e65e698` |
+| 0.67.0  | `x86_64-apple-darwin`       | 109597412    | 104.5      | `e394c3d940ed9df4f67ef5388c5612f1bf63e671670b193844d6b59c92544bc9` | 498142         | `31f8aae6ff3483e02ceba420f6c557b6ca16c5ccd46fd9d0fde16fa08a18b56d` |
+| 0.67.0  | `aarch64-apple-darwin`      | 104168339    | 99.3       | `7fd0b71130aa37bd1e346eba675aad09e9b66e4b383f707fc657330ceb29eeec` | 468347         | `316061b92334895190ff5426f5526c866b080cca08b40f641b0b91a17688f352` |
+| 0.68.0  | `x86_64-unknown-linux-gnu`  | 140315343    | 133.8      | `32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3` | 496514         | `26d0c41bc091bfbfe64064659143d97cf14e374e0cc8638dc35f6fb082c5494d` |
+| 0.68.0  | `aarch64-unknown-linux-gnu` | 138862660    | 132.4      | `0042d2688bf1550270def4a79c96aaeea138631818cb4ab5480120f2d51a942c` | 450321         | `ed1c68675529611ffd97c3e7f97dd0817bf691c20d8a6dd6028df2317c1e6024` |
+| 0.68.0  | `x86_64-apple-darwin`       | 111101506    | 106.0      | `b1367f694c1350abcae133701f78b3be3fd6e9beb66681a22ea0bcac0cc34808` | 479342         | `30adf9759cea5ac68e3a183122d3f193d193b4245cf96626ff54f342578f13fa` |
+| 0.68.0  | `aarch64-apple-darwin`      | 109324486    | 104.3      | `a5d39a5d5e748253a553aa62f295c6c397287927a28e5e32691d7ff2eda0c398` | 454295         | `647ab2ca6692adbc450cd9c80ee1001acfbf745411ed7d91b0fff7dd3c38db38` |
+
+Both frontend archives contain exactly two root-level executable members,
+`cargo-kani` and `kani`. The 0.68.0 x86_64 Linux launchers are 509872 bytes
+each. The native bundle's top level has the same entries in both releases:
+`bin`, `lib`, `library`, `license-notes.txt`, `no_core`, `playback`,
+`rustc-version`, `rust-toolchain-version`, and `scripts`. The bundle does not
+contain the Rust toolchain or LLVM; `cargo kani setup` installs the declared
+toolchain through rustup and links `toolchain` to it.
+
+The runtime identities were measured by installing the verified assets in an
+isolated `HOME`, `CARGO_HOME`, and `RUSTUP_HOME` on Linux x86_64 with glibc
+2.39.
+
+| Version | `rustc-version`                                | `rust-toolchain-version`                      | LLVM runtime                           | `kani-driver --version`                  | `kani-driver kani --version`                              |
+| ------- | ---------------------------------------------- | --------------------------------------------- | -------------------------------------- | ---------------------------------------- | --------------------------------------------------------- |
+| 0.67.0  | `rustc 1.93.0-nightly (53732d5e0 2025-11-20)`  | `nightly-2025-11-21-x86_64-unknown-linux-gnu` | `libLLVM.so.21.1-rust-1.93.0-nightly`  | `kani 0.67.0`                            | `cargo-kani 0.67.0`                                       |
+| 0.68.0  | `rustc 1.100.0-nightly (8925ea358 2026-08-20)` | `nightly-2026-08-21-x86_64-unknown-linux-gnu` | `libLLVM.so.23.1-rust-1.100.0-nightly` | `Kani Rust Verifier 0.68.0 (standalone)` | `Kani Rust Verifier 0.68.0 (cargo plugin)`; `CBMC 6.11.0` |
+
+The remaining runtime observations are:
+
+- `cargo kani --version` exits zero and prints one line for 0.67.0, and two
+  lines for 0.68.0: `Kani Rust Verifier 0.68.0 (cargo plugin)` followed by
+  `CBMC 6.11.0`.
+- The `kani-driver kani --version` response depends on `PATH`. Without the
+  release `bin` directory it prints only the plugin line; in the prepared child
+  environment, where `bin` is on `PATH`, it also prints `CBMC 6.11.0`. The
+  release profile records the child-environment response.
+- The highest glibc symbol version is `GLIBC_2.34` in the release binaries and
+  `GLIBC_2.16` in the frontends. A host with glibc 2.34 or newer can run both
+  releases.
+- Neither release installs a `pyroot` directory. The child's `pyroot` search
+  entries remain harmless empty components.
+- The compiler-floor fixture under `tests/fixtures/kani_snapshot/compiler_floor`
+  verified under 0.68.0 through the release path: 0 of 409 checks failed, 6
+  were unreachable, verification took 6.57 s, and the process exited zero after
+  58 s of wall time including compilation.
+- The `build-rs-works` fixture verified under 0.68.0 through the release path:
+  0 of 40 checks failed, verification took 0.15 s, and the process exited zero
+  after 105 s of cold wall time. A cached run with a logging `RUSTC_WRAPPER`
+  completed in 1.4 s and showed both `rustc` and `kani-compiler` invoked
+  through the wrapper, so wrapper admission is unchanged.
+- `RUSTFLAGS=-D warnings` and `CARGO_ENCODED_RUSTFLAGS=-D\x1fwarnings` were
+  accepted by 0.68.0 in the same form 0.67.0 accepts, so the development and
+  coverage flag normalization is reused without a profile difference.
+- The negative control compiles with the 0.68.0 toolchain (exit zero) and still
+  fails with `E0658` under the 0.67.0 toolchain. That confirms the compiler
+  floor moved above Rust 1.93 rather than being a repository effect.
+- The isolated recipe below ran end to end on Linux x86_64 with glibc 2.39.
+  Stable 1.100.1 bootstrapped the isolated Cargo proxy, Kani setup installed
+  `nightly-2026-08-21`, and both version probes succeeded.
+
+The non-Linux-x86_64 targets are digest-pinned for installation only. Their
+runtime ABI, toolchain identity, and proof behaviour were not measured, so
+`kani exec` remains restricted to Linux x86_64.
+
+Repeat a digest capture with:
+
+```bash
+gh api repos/model-checking/kani/releases/tags/kani-0.68.0 \
+  --jq '.assets[] | [.name, .size, .digest] | @tsv'
+gh api repos/cargo-bins/cargo-quickinstall/releases/tags/kani-verifier-0.68.0 \
+  --jq '.assets[] | [.name, .size, .digest] | @tsv'
+curl -fsSL -o kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz \
+  https://github.com/model-checking/kani/releases/download/kani-0.68.0/kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz
+sha256sum kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz
+tar tzf kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz | head
+```
+
+Reproduce the isolated installation with the recipe below.
+`$(command -v rustup)` and `$(command -v cargo)` must name the host rustup and
+Cargo proxies. The recipe installs a minimal stable toolchain as the isolated
+Cargo proxy's bootstrap, then Kani setup installs the release's declared
+nightly toolchain into the same `RUSTUP_HOME`. The block downloads and verifies
+both published archives before extracting the frontend.
+
+```bash
+(
+  set -euo pipefail
+  ROOT=$(mktemp -d)
+  mkdir -p "$ROOT/bin" "$ROOT/home" "$ROOT/cargo/bin" "$ROOT/rustup"
+  ln -s "$(command -v rustup)" "$ROOT/cargo/bin/rustup"
+  ln -s "$(command -v cargo)" "$ROOT/cargo/bin/cargo"
+  FRONTEND=kani-verifier-0.68.0-x86_64-unknown-linux-gnu.tar.gz
+  BUNDLE=kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz
+  FRONTEND_URL=https://github.com/cargo-bins/cargo-quickinstall/releases/download/kani-verifier-0.68.0
+  BUNDLE_URL=https://github.com/model-checking/kani/releases/download/kani-0.68.0
+  curl -fsSL -o "$FRONTEND" "$FRONTEND_URL/$FRONTEND"
+  curl -fsSL -o "$BUNDLE" "$BUNDLE_URL/$BUNDLE"
+  printf '%s  %s\n' \
+    "26d0c41bc091bfbfe64064659143d97cf14e374e0cc8638dc35f6fb082c5494d" \
+    "$FRONTEND" | sha256sum -c -
+  printf '%s  %s\n' \
+    "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3" \
+    "$BUNDLE" | sha256sum -c -
+  tar xzf "$FRONTEND" -C "$ROOT/bin"
+  HOME="$ROOT/home" CARGO_HOME="$ROOT/cargo" RUSTUP_HOME="$ROOT/rustup" \
+    PATH="$ROOT/cargo/bin:$ROOT/bin:$PATH" \
+    rustup toolchain install stable --profile minimal
+  HOME="$ROOT/home" CARGO_HOME="$ROOT/cargo" RUSTUP_HOME="$ROOT/rustup" \
+    PATH="$ROOT/cargo/bin:$ROOT/bin:$PATH" rustup default stable
+  HOME="$ROOT/home" CARGO_HOME="$ROOT/cargo" RUSTUP_HOME="$ROOT/rustup" \
+    PATH="$ROOT/cargo/bin:$ROOT/bin:$PATH" cargo kani setup \
+    --use-local-bundle "$PWD/$BUNDLE"
+  HOME="$ROOT/home" CARGO_HOME="$ROOT/cargo" RUSTUP_HOME="$ROOT/rustup" \
+    PATH="$ROOT/cargo/bin:$ROOT/bin:$PATH" cargo kani --version
+  "$ROOT/home/.kani/kani-0.68.0/bin/kani-driver" kani --version
+)
+```
 
 ## Kani log analysis and corpus
 
 The Kani log grammar is read from real transcripts, not from Kani's
 documentation. Each supported release therefore has its own corpus under
 `tests/fixtures/kani_logs/<kani-version>/`, and every parser and decision fact
-is asserted against that corpus.
+is asserted against that corpus. `kani analyse-log` supports only the 0.67.0
+corpus today. `kani exec` supports 0.67.0 and 0.68.0, but
+`SUPPORTED_KANI_VERSIONS` grows only when a reviewed 0.68.0 corpus exists.
 
 - The logs are corpus evidence: recapture them, never hand-edit them.
 - Capture the complete standard output followed by the complete standard
@@ -973,11 +1144,12 @@ string profile selection is overridable: the boolean
 `profile.<name>.package.<package>` override wins over the variable, so it is
 refused rather than silently ignored. Profile names are restricted to
 `[A-Za-z0-9_-]+`, so the environment spelling is unambiguous. The opt-in
-measurement module skips itself unless `PROVER_TOOLS_KANI_067_INSTALLATION`
-names an installation root. Run it with:
+measurement module runs each qualified release independently and skips a
+release whose installation root is unset. Run it with:
 
 ```bash
 PROVER_TOOLS_KANI_067_INSTALLATION="$HOME/.kani/kani-0.67.0" \
+  PROVER_TOOLS_KANI_068_INSTALLATION="$HOME/.kani/kani-0.68.0" \
   uv run pytest tests/test_kani_exec_codegen_backend.py -v
 ```
 
@@ -987,15 +1159,25 @@ selections, and preserve an expected failure for the refused package override;
 these pin the override mechanism. One acceptance case writes the exact
 development configuration, adds a `#[kani::proof]` harness, and runs it through
 the public CLI, which is the only evidence that such a repository completes a
-proof. Keep the acceptance case and the measurement cases separate: Kani 0.67
-supplies its own `-Zcodegen-backend` for the harness build and tolerates an
-unknown name, so a successful harness run alone does not demonstrate the child
-override.
+proof. Keep the acceptance case and the measurement cases separate: a qualified
+driver supplies its own `-Zcodegen-backend` for the harness build and tolerates
+an unknown name, so a successful harness run alone does not demonstrate the
+child override.
+
+`tests/test_kani_release_fixtures.py` is the release-path counterpart. It runs
+the compiler-floor and `build-rs-works` fixtures through the public `kani exec`
+command against `PROVER_TOOLS_KANI_068_INSTALLATION`, so the measured 0.68.0
+proof evidence is reproducible rather than a one-off observation:
+
+```bash
+PROVER_TOOLS_KANI_068_INSTALLATION="$HOME/.kani/kani-0.68.0" \
+  uv run pytest tests/test_kani_release_fixtures.py -v
+```
 
 Qualification must include a genuine dependency/build-script fixture after
 shared gates. Controlled child tests establish invocation and failure
-contracts, not full verifier compatibility. Linux x86_64 Kani 0.67.0 is the
-bounded initial qualification target; an upstream release that drops wrappers
+contracts, not full verifier compatibility. Linux x86_64 Kani 0.67.0 and 0.68.0
+are the bounded qualification targets; an upstream release that drops wrappers
 is unsupported.
 
 ## Kani supervised harness execution
@@ -1601,9 +1783,10 @@ The publisher's own release observation does run that policy. When a published
 release is re-verified from its downloaded bytes, the structural attestation
 checks are followed by `verify_attestation` with the consumer's
 `AttestationPolicy`, so a bundle signed by another workflow, or for another run
-or attempt, leaves the release unverified instead of reaching a no-op. The
-ledger still rests on EP-M5: a real clean-runner signature has not yet been
-exercised end to end.
+or attempt, leaves the release unverified instead of reaching a no-op. EP-M5
+exercised that path end to end on 2026-11-27: the non-publishing run's
+clean-runner validation verified the real signature, and the consumer smoke
+then installed the same release through the public commands.
 
 The producer and the consumer share `shared_libraries`:
 `orchestrator.measure_build` hashes every shared object under `<toolchain>/lib`

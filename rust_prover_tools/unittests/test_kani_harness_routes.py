@@ -127,8 +127,8 @@ def test_exec_kani_keeps_the_documented_stage_order(
         _identity_runner(calls),
     )
     monkeypatch.setattr(
-        "rust_prover_tools.kani_release.emit_stage_event",
-        lambda stage, started, fields: stages.append(stage),
+        "rust_prover_tools.kani_release_events.emit_stage_event",
+        lambda event, logger, started, fields: stages.append(event.stage),
     )
 
     status = exec_kani(

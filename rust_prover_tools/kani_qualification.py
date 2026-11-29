@@ -14,20 +14,21 @@ class, and error category, never a path, argument list, or captured output.
 from __future__ import annotations
 
 import dataclasses as dc
+import logging
 import typing as typ
 from functools import partial
 
 from rust_prover_tools import kani_release
 from rust_prover_tools.errors import CommandFailedError, ProverToolError
 from rust_prover_tools.kani_exec_routing import admission_chain
-from rust_prover_tools.kani_release import (
-    RUSTC_IDENTITY,
-    KaniExecOptions,
-    observe_stage,
-    prepare_kani_command,
-    prepare_kani_installation,
-)
+from rust_prover_tools.kani_release import KaniExecOptions, prepare_kani_command
 from rust_prover_tools.kani_release_config import checked_resolve
+from rust_prover_tools.kani_release_events import StageEvent
+from rust_prover_tools.kani_release_events import observe_stage as _emit_stage
+from rust_prover_tools.kani_release_profile import (
+    KaniReleaseProfile,
+    select_release_profile,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -35,12 +36,36 @@ if typ.TYPE_CHECKING:
 
     from rust_prover_tools.commands import CommandSpec
 
+_LOGGER = logging.getLogger(__name__)
+
 __all__ = (
     "QualifiedKaniCommand",
     "exec_kani",
     "qualify_kani_command",
     "qualify_kani_installation",
 )
+
+
+def _observe_stage[T](
+    stage: str,
+    operation: cabc.Callable[[], T],
+    *,
+    status_of: cabc.Callable[[T], int] | None = None,
+) -> T:
+    """Run `operation` under one bounded stage event."""
+    event = StageEvent(
+        stage=stage,
+        status_of=typ.cast("cabc.Callable[[object], int] | None", status_of),
+    )
+    return _emit_stage(event, _LOGGER, operation)
+
+
+def _prepare_installation(
+    options: KaniExecOptions,
+    environment: cabc.Mapping[str, str],
+) -> tuple[CommandSpec, Path]:
+    """Build a validated command and freeze its child environment."""
+    return kani_release.prepare_kani_installation(options, environment)
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -150,31 +175,32 @@ def _qualify(
 ) -> QualifiedKaniCommand:
     """Validate, probe, and return one qualified Kani base."""
     if validate_arguments:
-        spec = observe_stage(
+        spec = _observe_stage(
             "validation",
             partial(prepare_kani_command, options, environment),
         )
         root = checked_resolve(options.installation)
     else:
-        spec, root = observe_stage(
+        spec, root = _observe_stage(
             "validation",
-            partial(prepare_kani_installation, options, environment),
+            partial(_prepare_installation, options, environment),
         )
+    profile = select_release_profile(root)
     chain = admission_chain(environment)
     for stage, relative in (
         ("rustc_identity", "toolchain/bin/rustc"),
         ("compiler_identity", "bin/kani-compiler"),
     ):
-        observe_stage(
+        _observe_stage(
             stage,
             partial(
                 _checked_identity,
                 spec,
                 (*chain, str(root / relative), "--version"),
-                RUSTC_IDENTITY,
+                profile.rustc_identity,
             ),
         )
-    observe_stage("verifier_identity", partial(_checked_verifier, spec))
+    _observe_stage("verifier_identity", partial(_checked_verifier, spec, profile))
     return QualifiedKaniCommand(
         spec=spec,
         base_argv=(spec.argv[0], "kani"),
@@ -199,18 +225,18 @@ def _checked_identity(spec: CommandSpec, argv: tuple[str, ...], expected: str) -
         raise ProverToolError(msg)
 
 
-def _checked_verifier(spec: CommandSpec) -> None:
+def _checked_verifier(spec: CommandSpec, profile: KaniReleaseProfile) -> None:
     """Accept only the qualified stable driver's complete version response."""
     version = kani_release.run_command(
         dc.replace(spec, argv=(spec.argv[0], "kani", "--version"))
     )
     if version.exit_code != 0:
         raise CommandFailedError(spec.argv[0], version.exit_code, version.stderr)
-    if (version.stdout + version.stderr).strip() not in {
-        "kani 0.67.0",
-        "cargo-kani 0.67.0",
-    }:
-        msg = "Kani selected verifier identity is outside the qualified 0.67.0 release"
+    if (version.stdout + version.stderr).strip() not in profile.verifier_identities:
+        msg = (
+            "Kani selected verifier identity is outside the qualified "
+            f"{profile.version} release"
+        )
         raise ProverToolError(msg)
 
 
@@ -237,7 +263,7 @@ def exec_kani(options: KaniExecOptions, environment: cabc.Mapping[str, str]) -> 
         An identity query failed before proof execution.
     """
     qualified = qualify_kani_command(options, environment)
-    return observe_stage(
+    return _observe_stage(
         "proof",
         partial(kani_release.run_command, dc.replace(qualified.spec, echo=True)),
         status_of=lambda result: result.exit_code,

@@ -75,6 +75,18 @@ def kani_command_reports_version(cmd_mox: CmdMox, version: str) -> str:
     return version
 
 
+@given(
+    "the Kani command reports the measured 0.68.0 output",
+    target_fixture="reported_kani_version",
+)
+def kani_command_reports_measured_068_output(cmd_mox: CmdMox) -> str:
+    """Mock the measured two-line Kani 0.68.0 version response."""
+    cmd_mox.mock("cargo").with_args("kani", "--version").returns(
+        stdout="Kani Rust Verifier 0.68.0 (cargo plugin)\nCBMC 6.11.0\n",
+    )
+    return "0.68.0"
+
+
 @given("the Verus toolchain is installed", target_fixture="verus_bin")
 def verus_toolchain_is_installed(
     tmp_path: Path,

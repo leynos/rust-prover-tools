@@ -9,6 +9,13 @@ Feature: Prover tools command-line interface
     Then the command succeeds
     And stdout contains the matching Kani version message
 
+  Scenario: Check a Kani 0.68.0 version from its measured output
+    Given a repository with Kani version "0.68.0"
+    And the Kani command reports the measured 0.68.0 output
+    When the user checks the Kani version
+    Then the command succeeds
+    And stdout contains the matching Kani version message
+
   Scenario: Reject a mismatched Kani version
     Given a repository with Kani version "0.61.0"
     And the Kani command reports version "0.60.0"

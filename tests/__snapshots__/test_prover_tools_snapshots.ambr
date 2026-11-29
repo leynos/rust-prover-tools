@@ -66,7 +66,7 @@
   '''
   Usage: prover-tools kani exec --installation STR --cwd STR --extra-arg STR...
   
-  Execute an already installed, qualified Kani 0.67 Linux release.
+  Execute an already installed, qualified Kani Linux release.
   
   ╭─ Parameters ─────────────────────────────────────────────────────────────────╮
   │ *  --installation STR   Literal release-root path text, containing bin and   │
@@ -164,8 +164,7 @@
   ╭─ Commands ───────────────────────────────────────────────────────────────────╮
   │ analyse-log    Analyse a captured Kani log against a harness manifest.       │
   │ check-version  Check that the installed Kani version matches the pin.        │
-  │ exec           Execute an already installed, qualified Kani 0.67 Linux       │
-  │                release.                                                      │
+  │ exec           Execute an already installed, qualified Kani Linux release.   │
   │ harnesses      Inspect and run Kani harnesses under supervision              │
   │ install        Install the pinned Kani verifier.                             │
   │ run            Run a proof through the exact installed snapshot. Place --    │

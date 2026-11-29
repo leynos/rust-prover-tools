@@ -1,10 +1,12 @@
 """Prebuilt Kani binary installation.
 
-The installer downloads the cargo-quickinstall frontend and the matching Kani
-native bundle, verifies both pinned SHA-256 digests, extracts only the
-`cargo-kani` and `kani` executables, and then runs `cargo kani setup` with the
-verified local bundle. Compiling Kani from source remains available through the
-opt-in `--compile` fallback in `rust_prover_tools.kani`.
+The installer selects a version- and target-indexed release record, downloads
+the cargo-quickinstall frontend and the matching Kani native bundle, verifies
+both pinned SHA-256 digests, extracts only the `cargo-kani` and `kani`
+executables, and then runs `cargo kani setup` with the verified local bundle.
+The post-install version probe must report the selected release version.
+Compiling Kani from source remains available through the opt-in `--compile`
+fallback in `rust_prover_tools.kani`.
 """
 
 from __future__ import annotations
@@ -13,14 +15,16 @@ import contextlib
 import dataclasses as dc
 import logging
 import os
+import platform
 import typing as typ
 from pathlib import Path
 from time import monotonic
 
 from rust_prover_tools.binary_assets import (
-    KANI_BUNDLE_ASSET,
-    KANI_FRONTEND_ASSET,
-    PREBUILT_KANI_VERSION,
+    KANI_PREBUILT_RELEASES,
+    PREBUILT_KANI_VERSIONS,
+    KaniPrebuiltRelease,
+    kani_prebuilt_release,
 )
 from rust_prover_tools.commands import CommandSpec, run_checked
 from rust_prover_tools.downloads import download_pinned
@@ -28,7 +32,8 @@ from rust_prover_tools.errors import ProverToolError
 from rust_prover_tools.kani_archive import extract_frontend
 from rust_prover_tools.observability import log_event
 from rust_prover_tools.path_resolution import resolve_configured_path
-from rust_prover_tools.platforms import require_linux_x86_64
+from rust_prover_tools.platforms import kani_target
+from rust_prover_tools.versions import parse_tool_version
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -52,7 +57,8 @@ class KaniBinaryInstallOptions:
     repo_root : Path
         Repository root used to resolve relative cache and install paths.
     version : str
-        Requested Kani version. It must match the pinned prebuilt release.
+        Requested Kani version. It must match a pinned prebuilt release for
+        this host.
     version_file : Path
         Version file named in status messages.
     is_override : bool
@@ -110,8 +116,49 @@ def default_kani_cache_dir(repo_root: Path) -> Path:
     return repo_root / ".cache" / "kani"
 
 
+def _prebuilt_targets() -> tuple[str, ...]:
+    """Return every target with a qualified prebuilt Kani release."""
+    return tuple(
+        dict.fromkeys(release.target for release in KANI_PREBUILT_RELEASES.values())
+    )
+
+
+def _select_release(version: str) -> KaniPrebuiltRelease:
+    """Select the complete release record for this host and version.
+
+    Raises
+    ------
+    ProverToolError
+        The host has no qualified target, the version is not qualified, or the
+        version is qualified on other targets but not this one.
+    """
+    target = kani_target()
+    if target is None:
+        qualified = ", ".join(_prebuilt_targets())
+        msg = (
+            "prebuilt Kani binaries are not available for "
+            f"{platform.system()} {platform.machine().lower()}; qualified "
+            f"targets are {qualified}. "
+            "Re-run with --compile to build Kani from source."
+        )
+        raise ProverToolError(msg)
+    release = kani_prebuilt_release(version, target)
+    if release is not None:
+        return release
+    fallback = "Re-run with --compile to build Kani from source."
+    if version not in PREBUILT_KANI_VERSIONS:
+        available = ", ".join(PREBUILT_KANI_VERSIONS)
+        msg = (
+            f"no pinned prebuilt Kani binaries for {version}; the bundled "
+            f"prebuilt releases are {available}. {fallback}"
+        )
+        raise ProverToolError(msg)
+    msg = f"no pinned prebuilt Kani binaries for {version} on {target}. {fallback}"
+    raise ProverToolError(msg)
+
+
 def install_kani_binary(options: KaniBinaryInstallOptions) -> tuple[str, ...]:
-    """Install the pinned prebuilt Kani release.
+    """Install the selected prebuilt Kani release.
 
     Parameters
     ----------
@@ -126,23 +173,13 @@ def install_kani_binary(options: KaniBinaryInstallOptions) -> tuple[str, ...]:
     Raises
     ------
     ProverToolError
-        Raised for an unsupported host, an unpinned version, an invalid
-        archive, a download limit, or a filesystem failure.
+        Raised for an unsupported host or target, an unpinned version, an
+        invalid archive, a download limit, a version mismatch, or a filesystem
+        failure.
     CommandFailedError
         Raised when `cargo kani setup` or `cargo kani --version` fails.
     """
-    require_linux_x86_64(
-        "Kani",
-        fallback_hint="Re-run with --compile to build Kani from source.",
-    )
-    if options.version != PREBUILT_KANI_VERSION:
-        msg = (
-            f"no pinned prebuilt Kani binaries for {options.version}; "
-            f"the bundled prebuilt release is {PREBUILT_KANI_VERSION}. "
-            "Re-run with --compile to build Kani from source."
-        )
-        raise ProverToolError(msg)
-
+    release = _select_release(options.version)
     install_dir = resolve_configured_path(
         options.install_dir,
         options.repo_root,
@@ -158,22 +195,26 @@ def install_kani_binary(options: KaniBinaryInstallOptions) -> tuple[str, ...]:
     log_event(_LOGGER, "kani.install.start", version=options.version)
     lines = [f"Installing Kani {options.version} prebuilt binaries {source}."]
     with _phase("download"):
-        frontend, bundle = _download_assets(cache_dir)
+        frontend, bundle = _download_assets(cache_dir, release)
     lines.append(
         f"Extracting Kani {options.version} binaries into {install_dir}.",
     )
     with _phase("extract"):
-        extracted_bytes = extract_frontend(frontend, install_dir)
+        extracted_bytes = extract_frontend(
+            frontend,
+            install_dir,
+            asset=release.frontend,
+        )
 
     if options.should_setup:
         lines.append(f"Running cargo kani setup for Kani {options.version}.")
         with _phase("setup"):
-            _run_setup(install_dir, bundle)
+            _run_setup(install_dir, bundle, release)
 
     if options.should_verify:
         lines.append("Verifying cargo kani is callable.")
         with _phase("verify"):
-            verifier_output = _run_verify(install_dir)
+            verifier_output = _run_verify(install_dir, options.version)
         if verifier_output:
             lines.append(verifier_output)
 
@@ -197,15 +238,18 @@ def _phase(reason: str) -> cabc.Generator[None]:
         raise
 
 
-def _download_assets(cache_dir: Path) -> tuple[Path, Path]:
-    """Download both Kani archives into the cache."""
+def _download_assets(
+    cache_dir: Path,
+    release: KaniPrebuiltRelease,
+) -> tuple[Path, Path]:
+    """Download both archives for one selected release into the cache."""
     frontend = download_pinned(
-        KANI_FRONTEND_ASSET,
-        cache_dir / KANI_FRONTEND_ASSET.name,
+        release.frontend,
+        cache_dir / release.frontend.name,
     )
     bundle = download_pinned(
-        KANI_BUNDLE_ASSET,
-        cache_dir / KANI_BUNDLE_ASSET.name,
+        release.bundle,
+        cache_dir / release.bundle.name,
     )
     return frontend, bundle
 
@@ -219,7 +263,11 @@ def _path_env(install_dir: Path) -> dict[str, str]:
     return {"PATH": os.pathsep.join(entries)}
 
 
-def _run_setup(install_dir: Path, bundle: Path) -> None:
+def _run_setup(
+    install_dir: Path,
+    bundle: Path,
+    release: KaniPrebuiltRelease,
+) -> None:
     """Run `cargo kani setup` with the verified local bundle."""
     run_checked(
         CommandSpec(
@@ -233,16 +281,24 @@ def _run_setup(install_dir: Path, bundle: Path) -> None:
             env=_path_env(install_dir),
         ),
     )
-    log_event(_LOGGER, "kani.setup.complete", asset=KANI_BUNDLE_ASSET.name)
+    log_event(_LOGGER, "kani.setup.complete", asset=release.bundle.name)
 
 
-def _run_verify(install_dir: Path) -> str:
-    """Run `cargo kani --version` with the extracted binaries on PATH."""
+def _run_verify(install_dir: Path, version: str) -> str:
+    """Run and authenticate `cargo kani --version` against the selection."""
     result = run_checked(
         CommandSpec(
             ("cargo", "kani", "--version"),
             env=_path_env(install_dir),
         ),
     )
+    output = "\n".join((result.stdout, result.stderr))
+    actual = parse_tool_version(output, tool_name="Kani")
+    if actual != version:
+        msg = (
+            "installed Kani version does not match the selected release: "
+            f"expected {version}, found {actual}"
+        )
+        raise ProverToolError(msg)
     log_event(_LOGGER, "kani.verify.complete")
     return result.stdout.strip()
