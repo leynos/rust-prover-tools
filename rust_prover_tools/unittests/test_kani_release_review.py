@@ -17,13 +17,7 @@ from rust_prover_tools.kani_release import (
     prepare_kani_command,
 )
 from rust_prover_tools.unittests.test_kani_release import (
-    installed_release as installed_release,
-)
-from rust_prover_tools.unittests.test_kani_release import (
     owned_config_discovery as owned_config_discovery,
-)
-from rust_prover_tools.unittests.test_kani_release import (
-    release_profile as release_profile,
 )
 
 if typ.TYPE_CHECKING:

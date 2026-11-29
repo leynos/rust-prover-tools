@@ -26,8 +26,10 @@ SEMVER_PATTERN = re.compile(r"^[0-9]+[.][0-9]+[.][0-9]+$")
 SEMVER_SEARCH = re.compile(r"([0-9]+[.][0-9]+[.][0-9]+)")
 #: A character that continues a version token after its patch component. A
 #: prerelease (`-rc1`), build metadata (`+meta`), or any other suffix makes the
-#: token something other than the qualified MAJOR.MINOR.PATCH value.
-_VERSION_SUFFIX = re.compile(r"[0-9A-Za-z.+_-]")
+#: token something other than the qualified MAJOR.MINOR.PATCH value. A period
+#: is handled separately: it is an extra component only when a digit follows,
+#: so a sentence-ending period remains punctuation.
+_VERSION_SUFFIX = re.compile(r"[0-9A-Za-z+_-]")
 TOOLCHAIN_LINE = re.compile(r"^[ \t]*Toolchain:[ \t]*(?P<toolchain>\S+)", re.MULTILINE)
 REQUIRED_TOOLCHAIN = re.compile(
     r"required rust toolchain[ \t]+(?P<toolchain>\S+)",
@@ -131,7 +133,8 @@ def parse_tool_version(output: str, *, tool_name: str) -> str:
 
     A version followed by a prerelease marker, build metadata, or any other
     alphanumeric suffix is not a `MAJOR.MINOR.PATCH` token and is not accepted
-    as the reported version.
+    as the reported version. A period is accepted as closing punctuation
+    unless a digit follows it, which makes it an extra version component.
 
     Parameters
     ----------
@@ -158,6 +161,10 @@ def parse_tool_version(output: str, *, tool_name: str) -> str:
         raise ProverToolError(msg)
     suffix = output[match.end() : match.end() + 1]
     if suffix and _VERSION_SUFFIX.fullmatch(suffix):
+        msg = f"could not parse {tool_name} version from: {output}"
+        raise ProverToolError(msg)
+    if suffix == "." and output[match.end() + 1 : match.end() + 2].isdigit():
+        # `0.68.0.1` is an extra component, not a sentence-ending period.
         msg = f"could not parse {tool_name} version from: {output}"
         raise ProverToolError(msg)
     return match.group(1)

@@ -598,6 +598,11 @@ evidence it requires.
 
 ## Log analysis and trust audit adoption
 
+The Kani log-analysis boundary remains 0.67.0-only even though `kani exec`
+supports 0.67.0 and 0.68.0. The parser grammar is qualified against captured
+transcripts, and no 0.68.0 corpus exists yet, so `SUPPORTED_KANI_VERSIONS` does
+not grow with the execution profile set.
+
 The Kani log parser, Kani outcome analysis, Rust trust audit and Verus run
 analysis are adopted from combobulate commit
 `9dd6e3c24306ee947ca3bf3bc76339cd67509f1d`. This is a later port into this

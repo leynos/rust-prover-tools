@@ -18,6 +18,10 @@ import typing as typ
 import pytest
 
 from rust_prover_tools import platforms
+from rust_prover_tools.kani_release_profile import (
+    KANI_RELEASE_PROFILES,
+    KaniReleaseProfile,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -100,6 +104,59 @@ def linux_x86_64_host(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(platforms.platform, "system", lambda: "Linux")
     monkeypatch.setattr(platforms.platform, "machine", lambda: "x86_64")
+
+
+@pytest.fixture(params=KANI_RELEASE_PROFILES, ids=lambda profile: profile.version)
+def release_profile(request: pytest.FixtureRequest) -> KaniReleaseProfile:
+    """Provide each qualified Kani release profile in turn."""
+    return typ.cast("KaniReleaseProfile", request.param)
+
+
+def _identity_script(identity: str) -> str:
+    """Return a shell script that prints one exact compiler identity."""
+    return f'#!/bin/sh\nprintf "{identity}\\n"\n'
+
+
+@pytest.fixture
+def installed_release(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    release_profile: KaniReleaseProfile,
+) -> Path:
+    """Create an inert release tree with the selected profile's metadata.
+
+    The tree carries only the files and executables the release boundary
+    inspects before proof execution. Tests that need a real child replace the
+    driver scripts they exercise.
+    """
+    monkeypatch.setattr(
+        "rust_prover_tools.kani_release.platform.machine", lambda: "x86_64"
+    )
+    root = tmp_path / f"kani-{release_profile.version}"
+    for directory in ("bin", "toolchain/bin", "toolchain/lib"):
+        (root / directory).mkdir(parents=True)
+    (root / "rustc-version").write_text(
+        f"{release_profile.rustc_identity}\n", encoding="utf-8"
+    )
+    (root / "rust-toolchain-version").write_text(
+        f"{release_profile.toolchain}\n", encoding="utf-8"
+    )
+    for name in (
+        "bin/kani-driver",
+        "bin/kani-compiler",
+        "toolchain/bin/rustc",
+        "toolchain/bin/cargo",
+    ):
+        path = root / name
+        script = (
+            _identity_script(release_profile.rustc_identity)
+            if name in {"bin/kani-compiler", "toolchain/bin/rustc"}
+            else "#!/bin/sh\nexit 0\n"
+        )
+        path.write_text(script, encoding="utf-8")
+        path.chmod(0o755)
+    (root / "toolchain/lib" / release_profile.llvm_runtime).touch()
+    return root
 
 
 @pytest.fixture

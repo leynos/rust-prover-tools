@@ -182,3 +182,88 @@ def test_validate_semver_rejects_values_without_three_segments(value: str) -> No
     """Values without three dot-separated segments are rejected."""
     with pytest.raises(ProverToolError):
         validate_semver(value)
+
+
+_VERSION_SUFFIX_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+_-"
+_VERSION_DELIMITERS = " \t\n,;:()[]{}!?/"
+_VERSION_PARTS = st.integers(min_value=0, max_value=999)
+
+
+def _rendered_version(major: int, minor: int, patch: int) -> str:
+    """Render one semantic version from generated components."""
+    return f"{major}.{minor}.{patch}"
+
+
+@given(
+    _VERSION_PARTS,
+    _VERSION_PARTS,
+    _VERSION_PARTS,
+    st.sampled_from(_VERSION_SUFFIX_CHARS),
+)
+def test_parse_tool_version_rejects_any_non_digit_suffix_character(
+    major: int,
+    minor: int,
+    patch: int,
+    suffix: str,
+) -> None:
+    """A token continued by a non-digit suffix is not the release version."""
+    version = _rendered_version(major, minor, patch)
+
+    with pytest.raises(ProverToolError, match="could not parse Kani version"):
+        parse_tool_version(f"Kani verifier {version}{suffix}\n", tool_name="Kani")
+
+
+@given(_VERSION_PARTS, _VERSION_PARTS, _VERSION_PARTS, st.integers(0, 9))
+def test_parse_tool_version_never_returns_the_token_before_a_digit_suffix(
+    major: int,
+    minor: int,
+    patch: int,
+    suffix: int,
+) -> None:
+    """A digit suffix joins the patch, so it cannot echo the original version."""
+    version = _rendered_version(major, minor, patch)
+
+    parsed = parse_tool_version(f"Kani verifier {version}{suffix}\n", tool_name="Kani")
+
+    assert parsed == f"{version}{suffix}"
+    assert parsed != version
+
+
+@given(
+    _VERSION_PARTS, _VERSION_PARTS, _VERSION_PARTS, st.sampled_from(_VERSION_DELIMITERS)
+)
+def test_parse_tool_version_accepts_any_delimiter_character(
+    major: int,
+    minor: int,
+    patch: int,
+    delimiter: str,
+) -> None:
+    """Punctuation outside the suffix set delimits a valid version token."""
+    version = _rendered_version(major, minor, patch)
+
+    assert (
+        parse_tool_version(f"Kani verifier {version}{delimiter}\n", tool_name="Kani")
+        == version
+    )
+
+
+@given(_VERSION_PARTS, _VERSION_PARTS, _VERSION_PARTS, st.integers(0, 9))
+def test_parse_tool_version_rejects_an_extra_numeric_component(
+    major: int,
+    minor: int,
+    patch: int,
+    extra: int,
+) -> None:
+    """A period followed by a digit is an extra component, not punctuation."""
+    version = _rendered_version(major, minor, patch)
+
+    with pytest.raises(ProverToolError, match="could not parse Kani version"):
+        parse_tool_version(
+            f"Kani verifier {version}.{extra}\n",
+            tool_name="Kani",
+        )
+
+
+def test_parse_tool_version_accepts_a_sentence_ending_period() -> None:
+    """A trailing period with no following digit closes the sentence."""
+    assert parse_tool_version("Kani verifier 0.68.0.\n", tool_name="Kani") == "0.68.0"

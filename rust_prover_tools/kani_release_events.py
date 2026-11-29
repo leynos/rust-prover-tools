@@ -22,7 +22,19 @@ __all__ = ("StageEvent", "emit_stage_event", "observe_stage", "status_class")
 
 
 def status_class(status: int) -> str:
-    """Describe an outcome without including commands or captured payload."""
+    """Describe an outcome without including commands or captured payload.
+
+    Parameters
+    ----------
+    status : int
+        Exit status to classify.
+
+    Returns
+    -------
+    str
+        ``success`` for zero, ``signal`` for a negative status, and
+        ``nonzero`` for any positive status.
+    """
     if status == 0:
         return "success"
     return "signal" if status < 0 else "nonzero"
@@ -49,7 +61,17 @@ class StageEvent:
     status_of: cabc.Callable[[object], int] | None = None
 
     def selected_release(self) -> str:
-        """Return the release version known when the event is emitted."""
+        """Return the release version known when the event is emitted.
+
+        A string release is returned unchanged. A callable release is invoked
+        at emission time, after the stage has run, so validation can name a
+        profile it discovered. Selection failure reports ``unselected``.
+
+        Returns
+        -------
+        str
+            Selected release version or ``unselected``.
+        """
         return self.release if isinstance(self.release, str) else self.release()
 
 
@@ -64,6 +86,23 @@ def emit_stage_event(
     Every record carries the same fields, so an application sink can read
     ``stage`` without inspecting the message. A caller may add counts that
     describe a decision, but never names, paths, arguments, or output.
+
+    Parameters
+    ----------
+    event : StageEvent
+        Stage and release identity to report.
+    logger : logging.Logger
+        Module logger that owns the record.
+    started : float
+        Monotonic start time used to compute the stage duration.
+    fields : collections.abc.Mapping[str, object]
+        Bounded additional fields such as status class and error category.
+        Never pass paths, arguments, environment, output, exception text, or
+        digests.
+
+    Returns
+    -------
+    None
     """
     logger.info(
         "Kani execution stage completed",
@@ -85,6 +124,35 @@ def observe_stage[T](
 
     When selection fails before a profile is known, `StageEvent` reports
     ``unselected`` so the failure still emits the sanitized stage event.
+
+    Parameters
+    ----------
+    event : StageEvent
+        Stage and release identity to report.
+    logger : logging.Logger
+        Module logger that owns the record.
+    operation : collections.abc.Callable[[], T]
+        Boundary operation to run under observation.
+
+    Returns
+    -------
+    T
+        The operation's result.
+
+    Raises
+    ------
+    CommandFailedError
+        Re-raised after classification by exit status.
+    ProverToolError
+        Re-raised after classification as validation.
+    Exception
+        Any other exception is re-raised after classification as unexpected.
+
+    Notes
+    -----
+    Every outcome emits exactly one INFO record. The optional `status_of`
+    adapter converts a successful result into an exit status; without it,
+    success is assumed. Exception text is never recorded.
     """
     started = time.monotonic()
     status, category = "failure", "unexpected"

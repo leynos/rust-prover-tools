@@ -141,6 +141,13 @@ Feature modules should own workflow behaviour:
 - `rust_prover_tools.kani_binary` for the verified prebuilt Kani install.
 - `rust_prover_tools.kani_archive` for extracting and transactionally
   publishing the Kani frontend executables.
+- `rust_prover_tools.kani_release_profile` for the frozen
+  `KANI_RELEASE_PROFILES` set, `KANI_RELEASE_VERSIONS`, and
+  `select_release_profile`, which matches both installation metadata values to
+  exactly one qualified release.
+- `rust_prover_tools.kani_release_events` for `StageEvent`, `observe_stage`,
+  `emit_stage_event` and `status_class`, the bounded stage events used by the
+  explicit Kani release boundary.
 - `rust_prover_tools.z3` for the pinned Z3 solver install.
 - `rust_prover_tools.verus.install` for Verus release installation.
 - `rust_prover_tools.verus.run` for Verus binary resolution and toolchain
@@ -180,14 +187,19 @@ Feature modules should own workflow behaviour:
   the `--version` probe lives in `verus_run_cli`, which also refuses an extra
   argument that would override a selected Z3 with CVC5.
 - `rust_prover_tools.versions` for pure parsing and pin-file helpers.
-- `rust_prover_tools.binary_assets` for pinned asset manifests.
+- `rust_prover_tools.binary_assets` for pinned asset manifests, including
+  `PREBUILT_KANI_VERSIONS`, the `(version, target)` `KANI_PREBUILT_RELEASES`
+  registry, `KaniPrebuiltRelease`, and
+  `kani_prebuilt_release(version, target)`. A `None` lookup means the requested
+  version or target is not qualified and `--compile` is required.
 - `rust_prover_tools.downloads` for digest pinning and the atomic verified
   store, with HTTPS URL policy in `rust_prover_tools.download_url`, connection
   and redirect policy in `rust_prover_tools.download_transport`, body limits in
   `rust_prover_tools.download_stream`, and the shared deadline budget and
   watchdog in `rust_prover_tools.download_deadline`.
 - `rust_prover_tools.platforms` and `rust_prover_tools.path_resolution` for the
-  shared host check and CLI path resolution.
+  shared host check, `kani_target()` (a registered Rust target triple or
+  `None`), and CLI path resolution.
 - `rust_prover_tools.observability` for the shared opt-in event helper.
 
 Installer and download boundaries report through
@@ -641,7 +653,7 @@ module. Keep installation and snapshot lifecycle code separate.
 `KANI_RELEASE_PROFILES` is the complete qualified set for Linux x86_64: 0.67.0
 and 0.68.0. Each profile records the exact rustc identity, toolchain
 identifier, LLVM runtime filename, and accepted verifier responses.
-`_select_release_profile` reads both metadata files and requires one profile to
+`select_release_profile` reads both metadata files and requires one profile to
 match both. A mixed installation, such as the 0.67.0 compiler with the 0.68.0
 toolchain, matches nothing and is rejected with the qualified versions. Every
 later LLVM, compiler, verifier, and event check uses the selected profile; the
@@ -687,13 +699,18 @@ this boundary with global loader changes or removal of an existing admission
 wrapper.
 
 `kani_release` emits one bounded INFO event per completed stage when the host
-application enables logging. It installs no logger or handler and adds no CLI
-logging option. Events contain the stage, release, duration, status class and
-error category; they omit paths, arguments, environment, output and exception
-text. When at least one profile backend is pinned, the override reports a
-`backend_overrides` stage event on the same logger before the enclosing
-validation stage completes, adding the selection, variable and collision
-counts. A repository that selects no backend emits no such event.
+application enables logging, through `observe_stage` in
+`rust_prover_tools.kani_release_events`. It installs no logger or handler and
+adds no CLI logging option. Events contain the stage, release, duration, status
+class and error category; they omit paths, arguments, environment, output and
+exception text. `observe_stage` classifies a `CommandFailedError` by exit
+status, a `ProverToolError` as `validation`, and any other exception as
+`unexpected`; it re-raises every exception and never records exception text.
+Success uses the optional `status_of` adapter to derive a status from the
+result, defaulting to zero. When at least one profile backend is pinned, the
+override reports a `backend_overrides` stage event on the same logger before
+the enclosing validation stage completes, adding the selection, variable and
+collision counts. A repository that selects no backend emits no such event.
 
 ## Kani prebuilt release evidence
 
@@ -834,7 +851,9 @@ both published archives before extracting the frontend.
 The Kani log grammar is read from real transcripts, not from Kani's
 documentation. Each supported release therefore has its own corpus under
 `tests/fixtures/kani_logs/<kani-version>/`, and every parser and decision fact
-is asserted against that corpus.
+is asserted against that corpus. `kani analyse-log` supports only the 0.67.0
+corpus today. `kani exec` supports 0.67.0 and 0.68.0, but
+`SUPPORTED_KANI_VERSIONS` grows only when a reviewed 0.68.0 corpus exists.
 
 - The logs are corpus evidence: recapture them, never hand-edit them.
 - Capture the complete standard output followed by the complete standard
