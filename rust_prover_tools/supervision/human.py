@@ -54,8 +54,23 @@ def _render_run_start(record: dict[str, object]) -> str:
         f"{record['harness_count']} harness(es), "
         f"timeout={record['timeout_seconds']}s, "
         f"sample={record['sample_interval_seconds']}s, "
-        f"watchdog={record['watchdog_mib']}MiB"
+        f"watchdog={_watchdog_mib(record['watchdog_threshold_bytes'])}MiB"
     )
+
+
+def _watchdog_mib(threshold: object) -> str:
+    """Render an exact byte floor as MiB, without discarding remainder bytes.
+
+    The record carries bytes so nothing is lost; this keeps the human line in
+    its familiar unit. A whole number of MiB stays an integer, and any
+    remainder keeps a decimal instead of being floored away.
+    """
+    if not isinstance(threshold, int):
+        return str(threshold)
+    whole, remainder = divmod(threshold, 1024 * 1024)
+    if not remainder:
+        return str(whole)
+    return f"{threshold / (1024 * 1024):.6g}"
 
 
 def _render_harness_start(record: dict[str, object]) -> str:

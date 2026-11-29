@@ -147,7 +147,10 @@ def _validate_run_start(document: dict[str, object], *, subject: str) -> None:
         "heartbeat_interval_seconds",
     ):
         require_seconds(document[field], subject=f"{subject}.{field}")
-    require_optional_int(document["watchdog_mib"], subject=f"{subject}.watchdog_mib")
+    require_optional_int(
+        document["watchdog_threshold_bytes"],
+        subject=f"{subject}.watchdog_threshold_bytes",
+    )
 
 
 def _validate_run_finish(document: dict[str, object], *, subject: str) -> None:

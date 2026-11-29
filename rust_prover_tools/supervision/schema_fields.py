@@ -29,7 +29,7 @@ JSONL_FIELDS: typ.Final[dict[str, frozenset[str]]] = {
         "timeout_seconds",
         "sample_interval_seconds",
         "heartbeat_interval_seconds",
-        "watchdog_mib",
+        "watchdog_threshold_bytes",
     }),
     "harness-start": frozenset({
         "schema",

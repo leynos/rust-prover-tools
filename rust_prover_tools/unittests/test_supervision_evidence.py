@@ -173,6 +173,22 @@ def test_the_human_sink_renders_a_readable_line() -> None:
     assert "watchdog=1024MiB" in line
 
 
+def test_the_run_start_record_carries_the_exact_watchdog_bytes() -> None:
+    """A byte floor that is not a whole MiB is recorded without rounding."""
+    threshold = 1024 * 1024 + 1
+    record = run_start_record(
+        RunStart(
+            run_id="run-1",
+            timestamp=VirtualClock().now(),
+            packages=("example",),
+            harness_count=1,
+            config=SupervisionConfig(watchdog_threshold_bytes=threshold),
+        )
+    )
+
+    assert record["watchdog_threshold_bytes"] == threshold
+
+
 def test_a_closed_human_reader_does_not_fail_the_final_flush() -> None:
     """Undeliverable human output must not prevent report finalization."""
 

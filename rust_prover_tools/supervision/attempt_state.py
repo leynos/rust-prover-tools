@@ -19,15 +19,21 @@ from rust_prover_tools.supervision.models import (
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+    from rust_prover_tools.supervision.protocols import RunningHarnessHandle
+
 
 __all__ = (
     "cancellation_pending",
+    "elapsed_since",
     "idle_seconds",
     "join_reporting_cancellation",
     "latest",
     "minimum",
     "peak",
+    "raise_after_cleanup",
     "resolved_reason",
+    "settle_retaining_error",
+    "stopped_result",
     "waiter_failed",
 )
 
@@ -152,3 +158,47 @@ def idle_seconds(last_output_elapsed: float | None, elapsed: float) -> float:
     if last_output_elapsed is None:
         return elapsed
     return max(0.0, elapsed - last_output_elapsed)
+
+
+def elapsed_since(started_monotonic: float | None, monotonic: float) -> float | None:
+    """Return elapsed attempt time, or `None` before the attempt started."""
+    if started_monotonic is None:
+        return None
+    return max(0.0, monotonic - started_monotonic)
+
+
+async def settle_retaining_error(
+    running: RunningHarnessHandle,
+) -> tuple[LaunchResult, BaseException | None]:
+    """Settle a child, retaining a join failure as secondary evidence.
+
+    A settlement error must not prevent the caller from joining the waiter or
+    from raising a monitor failure already saved. The failure is returned
+    rather than raised so cleanup can complete first.
+    """
+    try:
+        return await running.settle(), None
+    except BaseException as error:  # ruff: ignore[blind-except] - retained
+        return running.settled_status, error
+
+
+def stopped_result(settled: LaunchResult | None) -> LaunchResult:
+    """Return the result the stopped child settled with."""
+    return settled or LaunchResult()
+
+
+def raise_after_cleanup(
+    failure: BaseException | None,
+    settlement_error: BaseException | None,
+) -> None:
+    """Raise the saved monitor failure, or the settlement error when none is.
+
+    The settlement error, when both exist, is attached to the monitor failure
+    as a note so it remains visible without replacing the primary reason.
+    """
+    if failure is not None:
+        if settlement_error is not None:
+            failure.add_note(f"settling the child also failed: {settlement_error}")
+        raise failure
+    if settlement_error is not None:
+        raise settlement_error

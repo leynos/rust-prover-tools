@@ -5,10 +5,13 @@ from __future__ import annotations
 import asyncio
 import typing as typ
 
+import pytest
+
 from rust_prover_tools.supervision import (
     Diagnostics,
     ExecutionStatus,
     HarnessSpec,
+    LaunchResult,
     Measurement,
     MemorySink,
     ResourceSample,
@@ -37,6 +40,7 @@ from rust_prover_tools.unittests.supervision_runner_support import (
 )
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
     import datetime as dt
 
 
@@ -68,6 +72,53 @@ async def test_a_silent_passing_child_still_produces_a_heartbeat() -> None:
     idle = typ.cast("float", heartbeats[0]["idle_seconds"])
     assert idle > 0
     assert report.results[0].stop_reason is StopReason.TIMEOUT
+
+
+class _DelayedLauncher(ScriptedLauncher):
+    """A scripted launcher whose child captures its clock later.
+
+    The real launcher takes its monotonic origin inside the task that starts
+    the child, after the attempt began waiting; this reproduces that delay.
+    """
+
+    async def _run(
+        self,
+        script: Script,
+        on_line: cabc.Callable[[object], None],
+        recorder: object,
+    ) -> LaunchResult:
+        """Advance the clock before the child records its own origin."""
+        if self.clock is not None:
+            self.clock.advance(0.3)
+        return await super()._run(script, on_line, typ.cast("typ.Any", recorder))
+
+
+@_async_test
+async def test_heartbeat_idle_time_uses_the_attempt_clock() -> None:
+    """A launch delay is not reported as idle time after the first output."""
+    clock = VirtualClock()
+    launcher = _DelayedLauncher(
+        script=Script(lines=(("stdout", "proof is running"),), block=True),
+        clock=clock,
+    )
+    jsonl = MemorySink()
+    environment = _environment(launcher, clock, sinks=Diagnostics(jsonl=jsonl))
+
+    await run_supervised(
+        (spec(),),
+        _config(
+            timeout_seconds=1.0,
+            sample_interval_seconds=0.5,
+            heartbeat_interval_seconds=0.5,
+        ),
+        environment,
+    )
+
+    heartbeats = [record for record in jsonl.records if record["record"] == "heartbeat"]
+    assert heartbeats
+    # The line arrived at attempt time 0.3 and the heartbeat fired at 0.5, so
+    # idle is 0.2. Mixing the launcher's clock would report the 0.3 delay too.
+    assert typ.cast("float", heartbeats[0]["idle_seconds"]) == pytest.approx(0.2)
 
 
 @_async_test

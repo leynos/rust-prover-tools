@@ -27,6 +27,11 @@ __all__ = (
 def mask_source(text: str) -> str:
     """Replace comments and string-like literals with spaces.
 
+    A leading byte order mark and a shebang line are blanked first. Neither is
+    part of Rust's item grammar, and leaving either in place would make the
+    item scanner skip the first real item. A leading inner attribute such as
+    ``#![allow(...)]`` is left untouched.
+
     Parameters
     ----------
     text : str
@@ -38,7 +43,7 @@ def mask_source(text: str) -> str:
         The same length as `text`, with newlines preserved.
     """
     out = list(text)
-    index = 0
+    index = _blank_leading_preamble(out, text)
     while index < len(text):
         if text.startswith("//", index):
             index = _mask_line_comment(out, text, index)
@@ -53,6 +58,26 @@ def mask_source(text: str) -> str:
         else:
             index += 1
     return "".join(out)
+
+
+def _blank_leading_preamble(out: list[str], text: str) -> int:
+    """Blank an initial byte order mark and a leading shebang line.
+
+    Returns the position of the first character that may start an item. A
+    shebang is ``#!`` followed by anything other than ``[``; ``#![...]`` is an
+    inner attribute and is left intact.
+    """
+    index = 0
+    if text.startswith("\ufeff"):
+        out[0] = " "
+        index = 1
+    if text.startswith("#!", index) and not text.startswith("#![", index):
+        end = text.find("\n", index)
+        if end < 0:
+            end = len(text)
+        _blank(out, text, index, end)
+        index = end
+    return index
 
 
 def _mask_line_comment(out: list[str], text: str, index: int) -> int:

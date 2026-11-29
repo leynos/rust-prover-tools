@@ -68,14 +68,20 @@ def select_harnesses(
     inventory: HarnessInventory,
     requested: cabc.Sequence[str],
 ) -> tuple[InventoryHarness, ...]:
-    """Select the requested harnesses by exact pretty name.
+    """Select the requested harnesses by exact identity, then by alias.
+
+    A package-qualified identity is matched first, so an identity can never be
+    ambiguous with another harness's pretty name. Only when no exact identity
+    matches are the pretty-name and leaf-name aliases considered, and an alias
+    that matches more than one harness is refused.
 
     Parameters
     ----------
     inventory : HarnessInventory
         Inventory to select from.
     requested : Sequence[str]
-        Pretty names to select. An empty sequence selects every harness.
+        Pretty names, leaf names, or package-qualified identities to select.
+        An empty sequence selects every harness.
 
     Returns
     -------
@@ -86,7 +92,7 @@ def select_harnesses(
     Raises
     ------
     SelectionError
-        Raised when a requested name is declared by more than one package or
+        Raised when a requested alias is declared by more than one package or
         appears twice, or when a requested name is not in the inventory.
     """
     if not requested:
@@ -94,10 +100,14 @@ def select_harnesses(
     if len(set(requested)) != len(requested):
         msg = f"the harness selection names a harness twice: {list(requested)}"
         raise SelectionError(msg)
-    by_name = _index(inventory)
+    by_identity, by_alias = _index(inventory)
     chosen: list[InventoryHarness] = []
     for name in requested:
-        matches = by_name.get(name, [])
+        exact = by_identity.get(name)
+        if exact is not None:
+            chosen.append(exact)
+            continue
+        matches = by_alias.get(name, [])
         if not matches:
             msg = f"the inventory does not declare harness {name!r}"
             raise SelectionError(msg)
@@ -119,16 +129,27 @@ def select_harnesses(
     return tuple(chosen)
 
 
-def _index(inventory: HarnessInventory) -> dict[str, list[InventoryHarness]]:
-    """Index harnesses by identity, pretty name, and leaf name."""
-    index: dict[str, list[InventoryHarness]] = {}
+def _index(
+    inventory: HarnessInventory,
+) -> tuple[dict[str, InventoryHarness], dict[str, list[InventoryHarness]]]:
+    """Index exact identities apart from pretty-name and leaf-name aliases.
+
+    An identity is unique by construction, so it is a plain mapping. Aliases
+    may collide across packages, so they retain every match for the ambiguity
+    check that only applies when no identity matched.
+    """
+    identities: dict[str, InventoryHarness] = {}
+    aliases: dict[str, list[InventoryHarness]] = {}
     for harness in inventory.harnesses:
-        keys = {harness.harness, harness.identity}
+        identities[harness.identity] = harness
         leaf = harness.harness.rsplit("::", 1)[-1]
-        keys.add(leaf)
-        for key in keys:
-            index.setdefault(key, []).append(harness)
-    return index
+        # A leaf that is the whole pretty name is one alias, not two.
+        alias_names = (
+            (harness.harness,) if leaf == harness.harness else (harness.harness, leaf)
+        )
+        for key in alias_names:
+            aliases.setdefault(key, []).append(harness)
+    return identities, aliases
 
 
 def conflicting_options(

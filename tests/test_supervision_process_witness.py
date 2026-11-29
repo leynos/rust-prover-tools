@@ -140,9 +140,12 @@ def _reap_recorded_group(tmp_path: Path) -> None:
 
     A case records its own child's group once that child exists. The parent
     additionally records the runner's session before the case can publish
-    anything, so a failure during setup still has a group to kill.
+    anything, so a failure during setup still has a group to kill. The
+    launcher makes its child a group leader, so `child.pid` is a group to
+    signal as well; `grandchild.pid` and `stuck.pid` are only checked for
+    absence because neither is a group leader.
     """
-    for name in ("pgid", "runner.pgid"):
+    for name in ("pgid", "runner.pgid", "child.pid"):
         path = tmp_path / name
         if not path.exists():
             continue
@@ -152,7 +155,7 @@ def _reap_recorded_group(tmp_path: Path) -> None:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(pgid, signal.SIGKILL)
         _assert_gone(pgid, f"the failed case's {name} still has a process entry")
-    for name in ("child.pid", "grandchild.pid", "stuck.pid"):
+    for name in ("grandchild.pid", "stuck.pid"):
         path = tmp_path / name
         if path.exists():
             _assert_gone(
@@ -246,6 +249,28 @@ def test_the_human_and_jsonl_sinks_agree_on_a_real_run(tmp_path: Path) -> None:
         and "hello from the child" in str(record.get("text"))
         for record in records
     ), "the finished run left no output record"
+
+
+def test_a_live_callback_failure_is_raised_and_the_report_validates(
+    tmp_path: Path,
+) -> None:
+    """A real supervised run raises the observer failure and still reports.
+
+    The scenario runs in the isolated witness runner, so a regression in
+    cancellation or settlement cannot hang the pytest process; this test owns
+    the parent deadline and the process-group cleanup for the whole operation.
+    """
+    process = _start_case("live_callback_failure", tmp_path)
+    try:
+        result = _collect(process, tmp_path, WITNESS_DEADLINE_SECONDS)
+
+        assert result.returncode == 0, result.stderr
+        _assert_gone(
+            _recorded_pid(tmp_path, "child.pid"),
+            "the failed run left its child running",
+        )
+    finally:
+        _abandon_if_running(process, tmp_path)
 
 
 def test_a_newline_free_line_is_bounded_end_to_end(tmp_path: Path) -> None:

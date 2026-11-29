@@ -1,0 +1,47 @@
+"""Hold schema value checks to their numeric and nullability boundaries."""
+
+from __future__ import annotations
+
+import typing as typ
+
+import pytest
+
+from rust_prover_tools.supervision import (
+    EvidenceFormatError,
+    report_document,
+    validate_report_document,
+)
+from rust_prover_tools.unittests.supervision_evidence_support import _report
+
+#: An integer far beyond the range a float can represent.
+_HUGE = 10**400
+
+
+@pytest.mark.parametrize("duration", [_HUGE, -_HUGE])
+def test_a_large_integer_duration_stays_within_the_error_boundary(
+    duration: int,
+) -> None:
+    """An integer beyond float range is finite; only its sign can refuse it."""
+    document = report_document(_report())
+    results = typ.cast("list[dict[str, object]]", document["results"])
+    results[0]["duration_seconds"] = duration
+
+    if duration < 0:
+        with pytest.raises(EvidenceFormatError, match="duration_seconds"):
+            validate_report_document(document)
+    else:
+        validate_report_document(document)
+
+
+def test_a_null_detail_is_refused_and_an_empty_detail_is_kept() -> None:
+    """`detail` is always written: null is ambivalent, empty is a valid none."""
+    null_document = report_document(_report())
+    null_results = typ.cast("list[dict[str, object]]", null_document["results"])
+    null_results[0]["detail"] = None
+    with pytest.raises(EvidenceFormatError, match="detail"):
+        validate_report_document(null_document)
+
+    empty_document = report_document(_report())
+    empty_results = typ.cast("list[dict[str, object]]", empty_document["results"])
+    empty_results[0]["detail"] = ""
+    validate_report_document(empty_document)

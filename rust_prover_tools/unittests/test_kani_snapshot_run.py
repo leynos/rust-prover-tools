@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses as dc
 import logging
+import os
 import shutil
 import typing as typ
 
@@ -17,7 +18,13 @@ from rust_prover_tools.kani_snapshot.install import (
     install_snapshot,
 )
 from rust_prover_tools.kani_snapshot.install_state import write_active
-from rust_prover_tools.kani_snapshot.run import RunOptions, run_snapshot
+from rust_prover_tools.kani_snapshot.run import (
+    ProofContext,
+    RunOptions,
+    SnapshotOutput,
+    prepare_snapshot_proof,
+    run_snapshot,
+)
 from tests.kani_snapshot_install_fixtures import (
     events_from,
     install_hooks,
@@ -115,6 +122,25 @@ def test_run_rejects_the_lean_backend(
                 cache_home=options.cache_home,
             ),
             hooks,
+        )
+
+
+def test_a_qualified_command_rejects_a_cargo_routing_override(
+    installed: tuple[RunOptions, InstallHooks],
+    tmp_path: Path,
+) -> None:
+    """A derived invocation cannot re-route the Cargo build early checked."""
+    options, hooks = installed
+    qualified = prepare_snapshot_proof(
+        RunOptions(pin=options.pin, cache_home=options.cache_home),
+        hooks,
+        context=ProofContext(cwd=tmp_path, environment=os.environ),
+    )
+
+    with pytest.raises(ProverToolError, match=r"Cargo routing"):
+        qualified.command(
+            ("--manifest-path", "elsewhere/Cargo.toml"),
+            SnapshotOutput(echo=False, capture=False),
         )
 
 

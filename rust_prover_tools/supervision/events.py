@@ -129,13 +129,20 @@ class RunStart:
 
 
 def run_start_record(start: RunStart) -> dict[str, object]:
-    """Build the flushed record emitted before the first harness."""
+    """Build the flushed record emitted before the first harness.
+
+    Parameters
+    ----------
+    start : RunStart
+        Run-level facts, including the policy the run applies.
+
+    Returns
+    -------
+    dict[str, object]
+        A ``run-start`` record. The watchdog floor is the exact configured
+        byte count, so no reader has to recover it from a rounded MiB value.
+    """
     config = start.config
-    watchdog_mib = (
-        None
-        if config.watchdog_threshold_bytes is None
-        else config.watchdog_threshold_bytes // (1024 * 1024)
-    )
     return {
         "record": "run-start",
         "run_id": start.run_id,
@@ -145,7 +152,7 @@ def run_start_record(start: RunStart) -> dict[str, object]:
         "timeout_seconds": config.timeout_seconds,
         "sample_interval_seconds": config.sample_interval_seconds,
         "heartbeat_interval_seconds": config.heartbeat_interval_seconds,
-        "watchdog_mib": watchdog_mib,
+        "watchdog_threshold_bytes": config.watchdog_threshold_bytes,
     }
 
 
@@ -155,7 +162,22 @@ def harness_start_record(
     spec: HarnessSpec,
     timestamp: dt.datetime,
 ) -> dict[str, object]:
-    """Build the flushed start record for one invocation."""
+    """Build the flushed start record for one invocation.
+
+    Parameters
+    ----------
+    run_id : str
+        Owning run identifier.
+    spec : HarnessSpec
+        Invocation identity.
+    timestamp : datetime.datetime
+        Wall-clock start time.
+
+    Returns
+    -------
+    dict[str, object]
+        A ``harness-start`` record whose elapsed time is zero.
+    """
     return {
         "record": "harness-start",
         "run_id": run_id,
@@ -170,7 +192,22 @@ def harness_start_record(
 def output_record(
     *, run_id: str, spec: HarnessSpec, line: OutputLine
 ) -> dict[str, object]:
-    """Build one streamed child-output record."""
+    """Build one streamed child-output record.
+
+    Parameters
+    ----------
+    run_id : str
+        Owning run identifier.
+    spec : HarnessSpec
+        Invocation identity.
+    line : OutputLine
+        Decoded line and its arrival evidence.
+
+    Returns
+    -------
+    dict[str, object]
+        An ``output`` record with the arrival time rounded to microseconds.
+    """
     return {
         "record": "output",
         "run_id": run_id,
@@ -185,7 +222,20 @@ def output_record(
 
 
 def sample_record(*, run_id: str, sample: ResourceSample) -> dict[str, object]:
-    """Build one resource-sample record."""
+    """Build one resource-sample record.
+
+    Parameters
+    ----------
+    run_id : str
+        Owning run identifier.
+    sample : ResourceSample
+        Measured resource values and their identity.
+
+    Returns
+    -------
+    dict[str, object]
+        A ``sample`` record with each measurement as a tagged object.
+    """
     return {
         "record": "sample",
         "run_id": run_id,
@@ -207,7 +257,24 @@ def heartbeat_record(
     idle_seconds: float,
     last_progress: str | None,
 ) -> dict[str, object]:
-    """Build one periodic heartbeat, emitted even when the prover is silent."""
+    """Build one periodic heartbeat, emitted even when the prover is silent.
+
+    Parameters
+    ----------
+    run_id : str
+        Owning run identifier.
+    sample : ResourceSample
+        Sample whose values the heartbeat carries.
+    idle_seconds : float
+        Seconds since the last observed output, clamped to be non-negative.
+    last_progress : str | None
+        Most recent progress line, when the observer has one.
+
+    Returns
+    -------
+    dict[str, object]
+        A ``heartbeat`` record.
+    """
     return {
         "record": "heartbeat",
         "run_id": run_id,
@@ -228,7 +295,21 @@ def harness_finish_record(
     run_id: str,
     result: HarnessResult,
 ) -> dict[str, object]:
-    """Build the record that closes one harness's evidence."""
+    """Build the record that closes one harness's evidence.
+
+    Parameters
+    ----------
+    run_id : str
+        Owning run identifier.
+    result : HarnessResult
+        Classified result the record describes.
+
+    Returns
+    -------
+    dict[str, object]
+        A ``harness-finish`` record. A harness that never ran has a null
+        timestamp and stop reason; its detail says why it did not run.
+    """
     return {
         "record": "harness-finish",
         "run_id": run_id,
@@ -260,7 +341,22 @@ def run_finish_record(
     timestamp: dt.datetime,
     report: RunReport,
 ) -> dict[str, object]:
-    """Build the record that closes a run's evidence."""
+    """Build the record that closes a run's evidence.
+
+    Parameters
+    ----------
+    run_id : str
+        Unique run identifier.
+    timestamp : datetime.datetime
+        Wall-clock finish time.
+    report : RunReport
+        Final aggregate report.
+
+    Returns
+    -------
+    dict[str, object]
+        A ``run-finish`` record carrying the outcome and drift accounting.
+    """
     return {
         "record": "run-finish",
         "run_id": run_id,

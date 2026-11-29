@@ -8,7 +8,7 @@ Both are properties of every possible line sequence, not of chosen examples.
 
 from __future__ import annotations
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from rust_prover_tools.supervision import OutputLine
@@ -67,6 +67,8 @@ def test_live_lines_never_supply_a_verdict(lines: list[str]) -> None:
         max_size=MAX_LIVE_RECORDS + 12,
     )
 )
+@example([f"n{index}" for index in range(MAX_LIVE_RECORDS)])
+@example([f"n{index}" for index in range(MAX_LIVE_RECORDS + 1)])
 @settings(max_examples=10, deadline=None)
 def test_retained_selection_records_stay_bounded(names: list[str]) -> None:
     """The live selection list never exceeds the budget and says when it did."""

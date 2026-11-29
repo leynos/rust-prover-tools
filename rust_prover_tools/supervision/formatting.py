@@ -121,7 +121,28 @@ def fit_record(payload: dict[str, object], limit: int) -> str:
     A serialized record can exceed the budget even when every text field is
     inside it, because the JSON envelope and escaping add bytes. Cutting the
     serialized line would leave invalid JSON, so the free-text values are
-    reduced instead. The final fallback is a minimal, valid truncation record.
+    reduced through progressively smaller budgets instead. The final fallback
+    is a minimal, valid truncation record carrying the original kind and run
+    identifier when they fit.
+
+    Parameters
+    ----------
+    payload : dict[str, object]
+        Record to serialize.
+    limit : int
+        Maximum encoded bytes of the returned line.
+
+    Returns
+    -------
+    str
+        A JSON line no longer than `limit` bytes.
+
+    Raises
+    ------
+    ValueError
+        Raised when even the minimal truncation record does not fit `limit`.
+        No shorter line can remain valid JSON, so the caller's budget is the
+        error rather than a silently invalid record.
     """
     line = json.dumps(payload, ensure_ascii=False)
     if len(line.encode("utf-8")) <= limit:
@@ -163,7 +184,23 @@ def fit_record(payload: dict[str, object], limit: int) -> str:
 
 
 def normalise(value: object) -> object:
-    """Render a record value as JSON-compatible data."""
+    """Render a record value as JSON-compatible data.
+
+    A non-finite float (``nan``, ``inf``, ``-inf``) has no JSON spelling, so
+    it is converted to its string form rather than emitted as invalid JSON.
+    A value exposing a string ``value`` attribute, such as an enum member, is
+    rendered as that stable name; any other object becomes its string form.
+
+    Parameters
+    ----------
+    value : object
+        Value to render.
+
+    Returns
+    -------
+    object
+        A JSON-compatible scalar, list, dict, or string rendering.
+    """
     if isinstance(value, dict):
         return {str(key): normalise(item) for key, item in value.items()}
     if isinstance(value, list | tuple):

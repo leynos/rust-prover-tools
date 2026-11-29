@@ -33,6 +33,11 @@ from tests.supervision_witness_support import SETTLE_SECONDS, settle_within
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
+#: Independent bound for the launcher's own escalation. It is longer than the
+#: launcher's five-second group grace so the launcher, not the helper, is what
+#: SIGKILLs a child that ignores SIGTERM; the parent's deadline is longer still.
+_LAUNCHER_SETTLE_SECONDS = 10.0
+
 
 @_case("callback_failure")
 async def _case_callback_failure(tmp_path: Path) -> None:
@@ -142,7 +147,27 @@ async def _case_sigterm_reap(tmp_path: Path) -> None:
     handle = launcher.start(spec(), build, lambda line: None)
     await record_group(tmp_path, pid_file)
     handle.stop(StopReason.TIMEOUT)
-    await settle_within(handle, deadline=0.5)
+    # The launcher must settle the SIGTERM-ignoring child on its own before
+    # any cleanup helper can escalate to SIGKILL. The timer is independent of
+    # the settle task, which suppresses cancellation and so cannot be bounded
+    # by cancelling it.
+    settle = asyncio.create_task(handle.settle())
+    timer = asyncio.create_task(asyncio.sleep(_LAUNCHER_SETTLE_SECONDS))
+    try:
+        await asyncio.wait({settle, timer}, return_when=asyncio.FIRST_COMPLETED)
+        assert settle.done(), (
+            "the launcher did not settle the SIGTERM-ignoring child within "
+            "its own deadline"
+        )
+        await settle
+    finally:
+        timer.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await timer
+        # Fallback cleanup only: it must not be what proves the launcher's
+        # escalation, but it still reaps a child left by a regression.
+        with contextlib.suppress(OSError, asyncio.CancelledError):
+            await settle_within(handle, deadline=0.5)
     pid = int(pid_file.read_text(encoding="utf-8"))
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)

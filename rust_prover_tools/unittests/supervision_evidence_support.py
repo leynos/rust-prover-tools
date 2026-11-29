@@ -29,7 +29,7 @@ def _record(**fields: object) -> dict[str, object]:
         "timeout_seconds": 1.0,
         "sample_interval_seconds": 1.0,
         "heartbeat_interval_seconds": 1.0,
-        "watchdog_mib": 1024,
+        "watchdog_threshold_bytes": 1024 * 1024 * 1024,
     }
     base.update(fields)
     return base

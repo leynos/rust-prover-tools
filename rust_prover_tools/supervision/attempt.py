@@ -31,8 +31,12 @@ from rust_prover_tools.supervision.attempt_evidence import (
 from rust_prover_tools.supervision.attempt_monitor import AttemptMonitor
 from rust_prover_tools.supervision.attempt_state import (
     cancellation_pending,
+    elapsed_since,
     join_reporting_cancellation,
+    raise_after_cleanup,
     resolved_reason,
+    settle_retaining_error,
+    stopped_result,
     waiter_failed,
 )
 from rust_prover_tools.supervision.clock import TaskCancellations
@@ -126,6 +130,7 @@ class AttemptSupervisor:
     _samples: list[ResourceSample] = dc.field(default_factory=list)
     _last_output: str | None = None
     _last_output_elapsed: float | None = None
+    _started_monotonic: float | None = None
     _stop_reason: StopReason | None = None
     _stop_detail: str = ""
     _observer: LineObserver | None = None
@@ -144,6 +149,8 @@ class AttemptSupervisor:
         """
         started_at = self.clock.now()
         started_monotonic = self.clock.monotonic()
+        # Output arrival uses the monitor's clock origin, not the launcher's.
+        self._started_monotonic = started_monotonic
         self._observer = self.adapter.observer(self.spec)
         failure: BaseException | None = None
         try:
@@ -162,7 +169,7 @@ class AttemptSupervisor:
                 failure = error
                 try:
                     evidence = self._evidence(
-                        self._stopped_result,
+                        stopped_result(self._settled),
                         started_at,
                         started_monotonic,
                         cgroup_start,
@@ -238,11 +245,6 @@ class AttemptSupervisor:
         """
         return self._interrupted
 
-    @property
-    def _stopped_result(self) -> LaunchResult:
-        """The result the stopped child settled with."""
-        return self._settled or LaunchResult()
-
     async def _drive(  # ruff: ignore[complex-structure] - the waiter guard is one branch
         self,
         running: RunningHarnessHandle,
@@ -259,8 +261,16 @@ class AttemptSupervisor:
         result: LaunchResult | None = None
         cancelled = False
         baseline = self.cancellations.cancelling()
+        settlement_error: BaseException | None = None
         try:
-            await asyncio.wait({waiter, monitor}, return_when=asyncio.FIRST_COMPLETED)
+            try:
+                await asyncio.wait(
+                    {waiter, monitor}, return_when=asyncio.FIRST_COMPLETED
+                )
+            except asyncio.CancelledError:
+                # Cancelling this task ends the initial wait as a settled
+                # child would; still inspect the monitor for a saved fault.
+                cancelled = True
             if monitor.done():
                 # The monitor owns every stop decision, so once it has failed
                 # nothing else will stop the child. Stop it here, then join it
@@ -268,13 +278,15 @@ class AttemptSupervisor:
                 failure = monitor.exception()
                 if failure is not None:
                     self._request_stop(running, "the supervisor monitor failed")
-            try:
-                result = await waiter
-            except asyncio.CancelledError:
-                # A waiter cancelled on its own is still this attempt's
-                # interruption. Record it so the child is stopped and joined
-                # below, then re-raise it after any saved monitor failure.
-                cancelled = True
+            if not cancelled:
+                try:
+                    result = await waiter
+                except asyncio.CancelledError:
+                    # A waiter cancelled on its own is still this attempt's
+                    # interruption. Record it so the child is stopped and
+                    # joined below, then re-raise it after any saved monitor
+                    # failure.
+                    cancelled = True
         finally:
             monitor.cancel()
             # Await the retained failure without re-raising it here: it is
@@ -289,16 +301,11 @@ class AttemptSupervisor:
                 self._request_stop(running, "the supervisor stopped the run")
             if not running.done and running.stop_reason is None:
                 self._request_stop(running, "the supervisor stopped the run")
-            try:
-                joined = await running.settle()
-            except BaseException:
-                self._settled = running.settled_status
-                raise
+            joined, settlement_error = await settle_retaining_error(running)
             self._settled = joined
             waiter.cancel()
             cancelled = await join_reporting_cancellation(waiter) or cancelled
-        if failure is not None:
-            raise failure
+        raise_after_cleanup(failure, settlement_error)
         pending = cancellation_pending(
             recorded=cancelled,
             baseline=baseline,
@@ -315,7 +322,9 @@ class AttemptSupervisor:
         """Forward one decoded line to the sinks and remember it."""
         typed = typ.cast("OutputLine", line)
         self._last_output = typed.text
-        self._last_output_elapsed = typed.elapsed_seconds
+        self._last_output_elapsed = elapsed_since(
+            self._started_monotonic, self.clock.monotonic()
+        )
         if self._observer is not None:
             self._observer.observe(typed)
         self.diagnostics.emit(

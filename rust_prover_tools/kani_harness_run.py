@@ -242,7 +242,7 @@ def qualify_harnesses(
         )
         raise ProverToolError(msg)
     metadata = _metadata_for(options, dependencies.metadata or cargo_metadata, root)
-    inventory = _inventory(options, metadata)
+    inventory = _inventory(options, metadata, root)
     selected = select_harnesses(inventory, options.harnesses)
     if any(harness.target_kind == "test" for harness in selected):
         if metadata is None:
@@ -334,15 +334,16 @@ def _metadata_for(
 def _inventory(
     options: KaniHarnessRunOptions,
     metadata: cabc.Sequence[CargoPackage] | None,
+    root: Path,
 ) -> HarnessInventory:
-    """Load, discover, or narrow the inventory."""
+    """Load, discover, or narrow the inventory under the resolved root."""
     if options.inventory is not None:
         inventory = options.inventory
     elif options.inventory_path is not None:
         inventory = load_inventory(options.inventory_path)
     else:
         inventory = discover_inventory(
-            options.repo_root,
+            root,
             options.packages,
             metadata=metadata,
         )

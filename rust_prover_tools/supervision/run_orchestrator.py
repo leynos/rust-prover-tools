@@ -177,8 +177,16 @@ class SupervisedRun:
         )
         try:
             evidence, classification = await self._supervise(spec, ledger)
-        except BaseException:
-            self._record_interrupted(spec, ledger, reference)
+        except BaseException as error:
+            # Recording the interrupted attempt may itself fail. That failure
+            # is secondary evidence: attach it to the cancellation or monitor
+            # fault already unwinding so the caller still sees the real cause.
+            try:
+                self._record_interrupted(spec, ledger, reference)
+            except Exception as secondary:  # ruff: ignore[blind-except] - noted
+                error.add_note(
+                    f"recording the interrupted harness also failed: {secondary}"
+                )
             raise
         self._account(spec, ledger, evidence, classification)
         result = result_for(evidence, classification, reference)

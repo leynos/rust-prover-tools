@@ -228,18 +228,18 @@ def test_a_duplicate_package_restriction_is_refused() -> None:
         restrict_inventory(_inventory(), ("alpha", "alpha"))
 
 
-def test_a_name_matching_two_proofs_is_ambiguous() -> None:
-    """An identity and another harness's pretty name must not collide."""
+def test_an_exact_identity_outranks_another_harnesss_pretty_name() -> None:
+    """An identity match is exact, so an alias collision is not ambiguous."""
     inventory = HarnessInventory((
         PackageInventory("p", (_harness("x", package="p", target="p"),)),
         PackageInventory("q", (_harness("p::x", package="q", target="q"),)),
     ))
 
-    with pytest.raises(SelectionError, match="ambiguous"):
-        select_harnesses(inventory, ("p::x",))
+    (chosen,) = select_harnesses(inventory, ("p::x",))
+    assert chosen.identity == "p::x"
 
-    (chosen,) = select_harnesses(restrict_inventory(inventory, ("p",)), ("p::x",))
-    assert chosen.package == "p"
+    both = select_harnesses(inventory, ("p::x", "q::p::x"))
+    assert [harness.identity for harness in both] == ["p::x", "q::p::x"]
 
 
 def test_a_binary_target_composes_its_name() -> None:

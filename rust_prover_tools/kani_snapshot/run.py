@@ -173,7 +173,14 @@ class QualifiedSnapshotProof:
         -------
         CommandSpec
             The derived command, preserving the prepared environment.
+
+        Raises
+        ------
+        ProverToolError
+            Raised when `arguments` would re-run setup or replace the Cargo
+            routing checked during preparation.
         """
+        validate_forwarded_args(arguments)
         return CommandSpec(
             (*self.base_argv, *arguments),
             cwd=self.cwd,

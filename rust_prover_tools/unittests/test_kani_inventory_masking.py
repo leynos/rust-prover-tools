@@ -92,6 +92,35 @@ def test_masking_keeps_lifetimes_and_masks_character_literals() -> None:
     assert "\\n" not in masked
 
 
+def test_a_leading_byte_order_mark_does_not_hide_the_first_proof(
+    tmp_path: Path,
+) -> None:
+    """A BOM is blanked, so the inner attribute and proof after it are parsed."""
+    root = write_lib(
+        tmp_path,
+        "﻿#![allow(dead_code)]\n#[kani::proof]\nfn proof() {}\n",
+    )
+
+    assert [proof.pretty_name for proof in collect_proofs(root, tmp_path)] == ["proof"]
+
+
+def test_a_leading_shebang_does_not_hide_the_first_proof(tmp_path: Path) -> None:
+    """A script's shebang is blanked rather than skipped as an item."""
+    root = write_lib(
+        tmp_path,
+        "#!/usr/bin/env rustx\n#[kani::proof]\nfn proof() {}\n",
+    )
+
+    assert [proof.pretty_name for proof in collect_proofs(root, tmp_path)] == ["proof"]
+
+
+def test_a_leading_inner_attribute_is_left_intact() -> None:
+    """Only a preamble outside Rust's grammar is blanked; `#![...]` is code."""
+    text = "#![allow(dead_code)]\n#[kani::proof]\nfn proof() {}\n"
+
+    assert mask_source(text) == text
+
+
 def test_a_raw_identifier_is_normalised(tmp_path: Path) -> None:
     """The r# prefix is not part of a function's name."""
     root = write_lib(tmp_path, "#[kani::proof]\nfn r#match() {}\n")

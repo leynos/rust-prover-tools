@@ -232,8 +232,15 @@ def _validate_results(results: object) -> None:
             result["duration_seconds"],
             subject=f"result {index}.duration_seconds",
         )
-        for field in ("last_output", "last_progress", "detail"):
+        for field in ("last_output", "last_progress"):
             require_str(result[field], subject=f"result {index}.{field}", optional=True)
+        # `detail` is always written by the producer: an empty string is a
+        # legitimate "no explanation", but null would make it ambivalent.
+        require_str(
+            result["detail"],
+            subject=f"result {index}.detail",
+            emptiable=True,
+        )
         for field in ("peak_group_rss", "min_host_available", "host_total"):
             decode_measurement(result[field], subject=f"result {index}.{field}")
         validate_cgroup(result["cgroup"], subject=f"result {index}.cgroup")

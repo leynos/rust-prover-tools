@@ -352,7 +352,7 @@ _Table 3: JSONL record kinds._
 
 | Kind             | Additional fields                                                                                                                                                                                                 |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `run-start`      | `timestamp`, `packages`, `harness_count`, `timeout_seconds`, `sample_interval_seconds`, `heartbeat_interval_seconds`, `watchdog_mib`                                                                              |
+| `run-start`      | `timestamp`, `packages`, `harness_count`, `timeout_seconds`, `sample_interval_seconds`, `heartbeat_interval_seconds`, `watchdog_threshold_bytes`                                                                  |
 | `harness-start`  | `timestamp`, `elapsed_seconds`                                                                                                                                                                                    |
 | `output`         | `timestamp`, `elapsed_seconds`, `stream`, `text`                                                                                                                                                                  |
 | `sample`         | `timestamp`, `elapsed_seconds`, `group_rss`, `host_available`, `host_total`                                                                                                                                       |

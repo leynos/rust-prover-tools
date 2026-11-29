@@ -134,7 +134,11 @@ def require_seconds(value: object, *, subject: str) -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         msg = f"{subject} is not a number"
         raise EvidenceFormatError(msg)
-    if not math.isfinite(value):
+    # `math.isfinite` converts its argument to a float, which raises for an
+    # integer beyond the float range. Integers are finite by construction, so
+    # only floats need the check; the non-negative comparison below handles
+    # integers of any magnitude.
+    if isinstance(value, float) and not math.isfinite(value):
         msg = f"{subject} is not finite"
         raise EvidenceFormatError(msg)
     if value < 0:
