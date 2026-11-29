@@ -826,6 +826,19 @@ test-strength comments included. The branch is ready for an incremental
 approval review; any thread still open on GitHub is awaiting that review rather
 than an unimplemented fix.
 
+## Open full review at handoff
+
+Full review `6105065157` (2026-11-29T22:10:44Z) posts 16 new actionable
+comments. Its body is saved at `/tmp/rpt-266-review-6105065157.md`; read the
+review for the per-line requirements. The branch is green, `MERGEABLE` and
+`CLEAN`, with every check passing; CodeRabbit's `CHANGES_REQUESTED` is the only
+merge blocker.
+
+The review sequence on this branch has not converged: the first full review
+posted 31 findings, the follow-ups posted 7 and then 1, and this fresh full
+review posts 16 more against the same, now-green changeset. Each batch was
+implemented and gated before the next review was requested.
+
 ## Surprises & discoveries
 
 - Observation: Kani 0.67.0 is installed on this host at
