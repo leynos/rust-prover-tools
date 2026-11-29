@@ -485,9 +485,11 @@ declared length, and it removes that pending file on any failure. Kani's
 prebuilt route is the default because a binary install is the whole point of
 the shared tooling; `--compile` remains an explicit fallback for hosts or
 versions the registry does not cover. The post-install version probe must
-report the selected release. Extraction is restricted to named archive members
-with their own size ceilings, so a verified archive still cannot write
-arbitrary paths.
+report the selected release. It parses the first `MAJOR.MINOR.PATCH` token that
+is not continued by a suffix; a prerelease, build metadata, extra component, or
+other suffix fails the probe, while a sentence-ending period is accepted.
+Extraction is restricted to named archive members with their own size ceilings,
+so a verified archive still cannot write arbitrary paths.
 
 ## Operational notes
 

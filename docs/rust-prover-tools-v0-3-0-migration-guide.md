@@ -59,6 +59,9 @@ than guessing one.
 - `kani install` parses the reported `cargo kani --version` on both the
   prebuilt and `--compile` routes and fails on a mismatch unless `--no-verify`
   is passed.
+- `kani check-version` fails on suffixed or prerelease version output such as
+  `0.68.0-rc1`, `0.68.0+build` or `0.68.0.1`. A consumer whose wrapper prints a
+  suffixed version must report a clean release version instead.
 - `kani exec` accepts Kani 0.67.0 or 0.68.0 on Linux x86_64 only. It rejects
   mixed or unmatched `rustc-version` and `rust-toolchain-version` metadata.
 - `kani analyse-log` remains 0.67.0-only; see

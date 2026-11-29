@@ -140,7 +140,9 @@ Feature modules should own workflow behaviour:
   selects the source-build route in `kani` itself.
 - `rust_prover_tools.kani_binary` for the verified prebuilt Kani install.
 - `rust_prover_tools.kani_archive` for extracting and transactionally
-  publishing the Kani frontend executables.
+  publishing the Kani frontend executables. `extract_frontend` takes a
+  keyword-only `asset` argument defaulting to `KANI_FRONTEND_ASSET` and names
+  that asset in the completion event.
 - `rust_prover_tools.kani_release_profile` for the frozen
   `KANI_RELEASE_PROFILES` set, `KANI_RELEASE_VERSIONS`, and
   `select_release_profile`, which matches both installation metadata values to
@@ -187,6 +189,9 @@ Feature modules should own workflow behaviour:
   the `--version` probe lives in `verus_run_cli`, which also refuses an extra
   argument that would override a selected Z3 with CVC5.
 - `rust_prover_tools.versions` for pure parsing and pin-file helpers.
+  `parse_tool_version` rejects a first version token followed by a prerelease
+  marker, build metadata, or any other alphanumeric suffix, and rejects `X.Y.Z`
+  followed by a period and a digit. A sentence-ending period is accepted.
 - `rust_prover_tools.binary_assets` for pinned asset manifests, including
   `PREBUILT_KANI_VERSIONS`, the `(version, target)` `KANI_PREBUILT_RELEASES`
   registry, `KaniPrebuiltRelease`, and

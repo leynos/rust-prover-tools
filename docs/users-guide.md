@@ -67,8 +67,12 @@ any consumer pin; every consumer remains on 0.67.0 until that combined change
 is made.
 
 `prover-tools kani check-version` reads the expected version, runs the Kani
-command with `--version`, parses the first semantic version from the output,
-and fails if it differs from the expected version.
+command with `--version`, and parses the first `MAJOR.MINOR.PATCH` token whose
+patch component is not continued by a suffix. A suffix such as `-rc1`, `+build`
+or `.1` makes the output fail with `could not parse Kani version`; a
+sentence-ending period is accepted. The command fails if the parsed version
+differs from the expected version. `kani install` applies the same rule to its
+post-install `cargo kani --version` probe unless `--no-verify` is passed.
 
 Useful options are:
 
