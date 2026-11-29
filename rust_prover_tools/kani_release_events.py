@@ -130,8 +130,10 @@ def observe_stage[T](
 ) -> T:
     """Emit one opt-in structured event for a boundary stage, without payloads.
 
-    When selection fails before a profile is known, `StageEvent` reports
-    ``unselected`` so the failure still emits the sanitized stage event.
+    The validation caller's release callback returns ``unselected`` when no
+    profile can be named, so a failed selection still emits the sanitized
+    stage event. The helper does not supply that fallback for an arbitrary
+    callback, and emission remains subject to callback and logging behaviour.
 
     Parameters
     ----------

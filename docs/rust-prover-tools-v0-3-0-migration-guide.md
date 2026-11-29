@@ -4,8 +4,8 @@ This guide describes the additive changes an existing user needs to know about
 in the next minor release after rust-prover-tools 0.2.0. The package version in
 `pyproject.toml` is updated when that release is cut; the commands below are
 already present on the main branch. No existing command is removed or renamed.
-A caller that remains on Kani 0.67.0 and does not adopt the new analysis
-commands needs no edit. Readers new to the tool should start with the
+A caller that keeps the Kani 0.67.0 pin and does not adopt the new analysis
+commands needs no Kani edit. Readers new to the tool should start with the
 [users' guide](users-guide.md).
 
 ## What changed
@@ -32,11 +32,11 @@ audit are adopted from combobulate and record their grammar decisions in
 
 ## What a caller needs to do
 
-A caller that remains on Kani 0.67.0 needs no action. A caller that adopts Kani
-0.68.0 must move `tools/kani/VERSION` and its `rust-prover-tools` pin together.
-The analysis commands are additive: they read files and print a report, and
-they do not change the exit status of `kani exec` or `verus run`. A caller that
-already captures verifier output can pass that file to the matching
+A caller that keeps the Kani 0.67.0 pin needs no Kani action. A caller that
+adopts Kani 0.68.0 must move `tools/kani/VERSION` and its `rust-prover-tools`
+pin together. The analysis commands are additive: they read files and print a
+report, and they do not change the exit status of `kani exec` or `verus run`. A
+caller that already captures verifier output can pass that file to the matching
 `analyse-log` command.
 
 `verus run` qualifies the selected solver on every run, whether the selection

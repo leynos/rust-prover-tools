@@ -704,13 +704,16 @@ application enables logging, through `observe_stage` in
 adds no CLI logging option. Events contain the stage, release, duration, status
 class and error category; they omit paths, arguments, environment, output and
 exception text. `observe_stage` classifies a `CommandFailedError` by exit
-status, a `ProverToolError` as `validation`, and any other exception as
-`unexpected`; it re-raises every exception and never records exception text.
-Success uses the optional `status_of` adapter to derive a status from the
-result, defaulting to zero. When at least one profile backend is pinned, the
-override reports a `backend_overrides` stage event on the same logger before
-the enclosing validation stage completes, adding the selection, variable and
-collision counts. A repository that selects no backend emits no such event.
+status, a `ProverToolError` as `validation`, and any other exception from the
+operation as `unexpected`. Operation exceptions are re-raised. An exception from
+`status_of` or the release callback propagates unchanged; a callback exception
+can replace one already propagating from the operation and prevents the record
+from being written. Exception text is never recorded. Success uses the optional
+`status_of` adapter to derive a status from the result, defaulting to zero.
+When at least one profile backend is pinned, the override reports a
+`backend_overrides` stage event on the same logger before the enclosing
+validation stage completes, adding the selection, variable and collision
+counts. A repository that selects no backend emits no such event.
 
 ## Kani prebuilt release evidence
 
