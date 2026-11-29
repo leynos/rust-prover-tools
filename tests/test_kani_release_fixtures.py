@@ -1,9 +1,9 @@
 """Opt-in evidence that Kani 0.68.0 verifies the release-path fixtures.
 
 These cases run the real 0.68.0 release through `prover-tools kani exec` rather
-than a stub. The compiler-floor fixture only compiles with the Rust 1.100
-toolchain that 0.68.0 bundles, and the build-script fixture proves that a
-build script's environment reaches the compiler. Set
+than a stub. The compiler-floor fixture requires Rust 1.94 or newer, which the
+Rust 1.100 toolchain bundled by 0.68.0 satisfies, and the build-script fixture
+proves that a build script's environment reaches the compiler. Set
 `PROVER_TOOLS_KANI_068_INSTALLATION` to the installation root to run them.
 """
 

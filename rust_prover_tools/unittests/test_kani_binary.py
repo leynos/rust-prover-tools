@@ -33,6 +33,7 @@ from rust_prover_tools.kani_binary import (
 )
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
     from pathlib import Path
 
     from cmd_mox import CmdMox, Invocation
@@ -783,6 +784,30 @@ def kani_options(
     )
 
 
+@pytest.fixture
+def stub_selected_install(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> cabc.Callable[[KaniPrebuiltRelease], Path]:
+    """Create a version pin and stub both archives for a selected release."""
+
+    def install(release: KaniPrebuiltRelease) -> Path:
+        """Write the pin and stub the release's frontend and bundle downloads."""
+        version_file = tmp_path / "tools" / "kani" / "VERSION"
+        version_file.parent.mkdir(parents=True, exist_ok=True)
+        version_file.write_text(f"{release.version}\n", encoding="utf-8")
+        frontend = write_tar(
+            tmp_path / "frontend.tar.gz",
+            {"cargo-kani": b"cargo-kani", "kani": b"kani"},
+        )
+        bundle = tmp_path / "bundle.tar.gz"
+        bundle.write_bytes(b"bundle")
+        stub_downloads(monkeypatch, frontend, bundle, release)
+        return version_file
+
+    return install
+
+
 def test_install_kani_binary_reports_each_boundary_event(
     tmp_path: Path,
     cmd_mox: CmdMox,
@@ -960,7 +985,7 @@ def test_install_kani_binary_reports_a_verify_failure_event(
 def test_install_kani_binary_rejects_a_verifier_version_mismatch(
     tmp_path: Path,
     cmd_mox: CmdMox,
-    monkeypatch: pytest.MonkeyPatch,
+    stub_selected_install: cabc.Callable[[KaniPrebuiltRelease], Path],
     selected: str,
     reported: str,
     output: str,
@@ -968,16 +993,7 @@ def test_install_kani_binary_rejects_a_verifier_version_mismatch(
     """A post-install probe must report the selected release, not another one."""
     release = kani_prebuilt_release(selected, KANI_TARGET)
     assert release is not None, "the selected release must stay registered"
-    version_file = tmp_path / "tools" / "kani" / "VERSION"
-    version_file.parent.mkdir(parents=True)
-    version_file.write_text(f"{selected}\n", encoding="utf-8")
-    frontend = write_tar(
-        tmp_path / "frontend.tar.gz",
-        {"cargo-kani": b"cargo-kani", "kani": b"kani"},
-    )
-    bundle = tmp_path / "bundle.tar.gz"
-    bundle.write_bytes(b"bundle")
-    stub_downloads(monkeypatch, frontend, bundle, release)
+    stub_selected_install(release)
 
     def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
         """Report a different release from the version probe."""
@@ -1003,21 +1019,12 @@ def test_install_kani_binary_rejects_a_verifier_version_mismatch(
 def test_install_kani_binary_rejects_an_unparseable_verifier_output(
     tmp_path: Path,
     cmd_mox: CmdMox,
-    monkeypatch: pytest.MonkeyPatch,
+    stub_selected_install: cabc.Callable[[KaniPrebuiltRelease], Path],
 ) -> None:
     """A callable verifier that prints no semantic version cannot be qualified."""
     release = kani_prebuilt_release("0.68.0", KANI_TARGET)
     assert release is not None, "the measured release must stay registered"
-    version_file = tmp_path / "tools" / "kani" / "VERSION"
-    version_file.parent.mkdir(parents=True)
-    version_file.write_text("0.68.0\n", encoding="utf-8")
-    frontend = write_tar(
-        tmp_path / "frontend.tar.gz",
-        {"cargo-kani": b"cargo-kani", "kani": b"kani"},
-    )
-    bundle = tmp_path / "bundle.tar.gz"
-    bundle.write_bytes(b"bundle")
-    stub_downloads(monkeypatch, frontend, bundle, release)
+    stub_selected_install(release)
 
     def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
         """Answer the version probe with output that carries no version."""
@@ -1044,22 +1051,13 @@ def test_install_kani_binary_rejects_an_unparseable_verifier_output(
 def test_install_kani_binary_rejects_a_suffixed_verifier_version(
     tmp_path: Path,
     cmd_mox: CmdMox,
-    monkeypatch: pytest.MonkeyPatch,
+    stub_selected_install: cabc.Callable[[KaniPrebuiltRelease], Path],
     reported: str,
 ) -> None:
     """A prerelease cannot satisfy the selected MAJOR.MINOR.PATCH release."""
     release = kani_prebuilt_release("0.68.0", KANI_TARGET)
     assert release is not None, "the measured release must stay registered"
-    version_file = tmp_path / "tools" / "kani" / "VERSION"
-    version_file.parent.mkdir(parents=True)
-    version_file.write_text("0.68.0\n", encoding="utf-8")
-    frontend = write_tar(
-        tmp_path / "frontend.tar.gz",
-        {"cargo-kani": b"cargo-kani", "kani": b"kani"},
-    )
-    bundle = tmp_path / "bundle.tar.gz"
-    bundle.write_bytes(b"bundle")
-    stub_downloads(monkeypatch, frontend, bundle, release)
+    stub_selected_install(release)
 
     def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
         """Report a suffixed version from the probe."""
@@ -1086,21 +1084,12 @@ def test_install_kani_binary_rejects_a_suffixed_verifier_version(
 def test_install_kani_binary_accepts_unterminated_stdout_with_stderr(
     tmp_path: Path,
     cmd_mox: CmdMox,
-    monkeypatch: pytest.MonkeyPatch,
+    stub_selected_install: cabc.Callable[[KaniPrebuiltRelease], Path],
 ) -> None:
     """The prebuilt probe separates the version line from stderr diagnostics."""
     release = kani_prebuilt_release("0.68.0", KANI_TARGET)
     assert release is not None, "the measured release must stay registered"
-    version_file = tmp_path / "tools" / "kani" / "VERSION"
-    version_file.parent.mkdir(parents=True)
-    version_file.write_text("0.68.0\n", encoding="utf-8")
-    frontend = write_tar(
-        tmp_path / "frontend.tar.gz",
-        {"cargo-kani": b"cargo-kani", "kani": b"kani"},
-    )
-    bundle = tmp_path / "bundle.tar.gz"
-    bundle.write_bytes(b"bundle")
-    stub_downloads(monkeypatch, frontend, bundle, release)
+    stub_selected_install(release)
 
     def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
         """Return an unterminated version line beside a diagnostic."""
