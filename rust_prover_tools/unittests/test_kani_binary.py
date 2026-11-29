@@ -1106,7 +1106,7 @@ def test_install_kani_binary_accepts_unterminated_stdout_with_stderr(
         """Return an unterminated version line beside a diagnostic."""
         if invocation.args == ["kani", "--version"]:
             return (
-                "Kani Rust Verifier 0.68.0 (cargo plugin)",
+                "Kani Rust Verifier 0.68.0",
                 "warning: diagnostic\n",
                 0,
             )
@@ -1122,4 +1122,4 @@ def test_install_kani_binary_accepts_unterminated_stdout_with_stderr(
         )
     )
 
-    assert lines[-1] == "Kani Rust Verifier 0.68.0 (cargo plugin)"
+    assert lines[-1] == "Kani Rust Verifier 0.68.0"

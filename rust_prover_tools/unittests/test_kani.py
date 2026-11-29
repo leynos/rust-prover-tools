@@ -417,7 +417,7 @@ def test_check_kani_version_accepts_unterminated_stdout_with_stderr(
     version_file.parent.mkdir(parents=True)
     version_file.write_text("0.68.0\n", encoding="utf-8")
     cmd_mox.mock("cargo").with_args("kani", "--version").returns(
-        stdout="Kani Rust Verifier 0.68.0 (cargo plugin)",
+        stdout="Kani Rust Verifier 0.68.0",
         stderr="warning: diagnostic\n",
     )
 
@@ -439,7 +439,7 @@ def test_install_kani_compile_route_accepts_unterminated_stdout_with_stderr(
         """Return an unterminated version line beside a diagnostic."""
         if invocation.args == ["kani", "--version"]:
             return (
-                "Kani Rust Verifier 0.68.0 (cargo plugin)",
+                "Kani Rust Verifier 0.68.0",
                 "warning: diagnostic\n",
                 0,
             )
@@ -454,4 +454,4 @@ def test_install_kani_compile_route_accepts_unterminated_stdout_with_stderr(
         ),
     )
 
-    assert lines[-1] == "Kani Rust Verifier 0.68.0 (cargo plugin)"
+    assert lines[-1] == "Kani Rust Verifier 0.68.0"
