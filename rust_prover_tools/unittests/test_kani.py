@@ -406,3 +406,52 @@ def test_check_kani_version_rejects_a_suffixed_version(
 
     with pytest.raises(ProverToolError, match="could not parse Kani version"):
         check_kani_version(KaniCheckOptions(paths=KaniPaths(repo_root=tmp_path)))
+
+
+def test_check_kani_version_accepts_unterminated_stdout_with_stderr(
+    tmp_path: Path,
+    cmd_mox: CmdMox,
+) -> None:
+    """A diagnostic on stderr must not fuse onto an unterminated version line."""
+    version_file = tmp_path / "tools" / "kani" / "VERSION"
+    version_file.parent.mkdir(parents=True)
+    version_file.write_text("0.68.0\n", encoding="utf-8")
+    cmd_mox.mock("cargo").with_args("kani", "--version").returns(
+        stdout="Kani Rust Verifier 0.68.0 (cargo plugin)",
+        stderr="warning: diagnostic\n",
+    )
+
+    message = check_kani_version(KaniCheckOptions(paths=KaniPaths(repo_root=tmp_path)))
+
+    assert message == f"Kani 0.68.0 matches from {version_file}."
+
+
+def test_install_kani_compile_route_accepts_unterminated_stdout_with_stderr(
+    tmp_path: Path,
+    cmd_mox: CmdMox,
+) -> None:
+    """The compile route separates the version line from stderr diagnostics."""
+    version_file = tmp_path / "tools" / "kani" / "VERSION"
+    version_file.parent.mkdir(parents=True)
+    version_file.write_text("0.68.0\n", encoding="utf-8")
+
+    def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
+        """Return an unterminated version line beside a diagnostic."""
+        if invocation.args == ["kani", "--version"]:
+            return (
+                "Kani Rust Verifier 0.68.0 (cargo plugin)",
+                "warning: diagnostic\n",
+                0,
+            )
+        return ("", "", 0)
+
+    cmd_mox.stub("cargo").runs(cargo_handler)
+
+    lines = install_kani(
+        KaniInstallOptions(
+            paths=KaniPaths(repo_root=tmp_path),
+            should_compile=True,
+        ),
+    )
+
+    assert lines[-1] == "Kani Rust Verifier 0.68.0 (cargo plugin)"

@@ -292,7 +292,8 @@ def _run_verify(install_dir: Path, version: str) -> str:
             env=_path_env(install_dir),
         ),
     )
-    actual = parse_tool_version(result.stdout + result.stderr, tool_name="Kani")
+    output = "\n".join((result.stdout, result.stderr))
+    actual = parse_tool_version(output, tool_name="Kani")
     if actual != version:
         msg = (
             "installed Kani version does not match the selected release: "

@@ -1081,3 +1081,45 @@ def test_install_kani_binary_rejects_a_suffixed_verifier_version(
                 cache_dir=tmp_path / "cache",
             )
         )
+
+
+def test_install_kani_binary_accepts_unterminated_stdout_with_stderr(
+    tmp_path: Path,
+    cmd_mox: CmdMox,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The prebuilt probe separates the version line from stderr diagnostics."""
+    release = kani_prebuilt_release("0.68.0", KANI_TARGET)
+    assert release is not None, "the measured release must stay registered"
+    version_file = tmp_path / "tools" / "kani" / "VERSION"
+    version_file.parent.mkdir(parents=True)
+    version_file.write_text("0.68.0\n", encoding="utf-8")
+    frontend = write_tar(
+        tmp_path / "frontend.tar.gz",
+        {"cargo-kani": b"cargo-kani", "kani": b"kani"},
+    )
+    bundle = tmp_path / "bundle.tar.gz"
+    bundle.write_bytes(b"bundle")
+    stub_downloads(monkeypatch, frontend, bundle, release)
+
+    def cargo_handler(invocation: Invocation) -> tuple[str, str, int]:
+        """Return an unterminated version line beside a diagnostic."""
+        if invocation.args == ["kani", "--version"]:
+            return (
+                "Kani Rust Verifier 0.68.0 (cargo plugin)",
+                "warning: diagnostic\n",
+                0,
+            )
+        return ("", "", 0)
+
+    cmd_mox.stub("cargo").runs(cargo_handler)
+
+    lines = install_kani(
+        binary_options(
+            tmp_path,
+            install_dir=tmp_path / "bin",
+            cache_dir=tmp_path / "cache",
+        )
+    )
+
+    assert lines[-1] == "Kani Rust Verifier 0.68.0 (cargo plugin)"
