@@ -3,11 +3,16 @@
 This guide describes the additive changes an existing user needs to know about
 in the next minor release after rust-prover-tools 0.2.0. The package version in
 `pyproject.toml` is updated when that release is cut; the commands below are
-already present on the main branch. No existing command changes, so a caller
-that does not adopt the new analysis commands needs no edit. Readers new to the
-tool should start with the [users' guide](users-guide.md).
+already present on the main branch. No existing command is removed or renamed.
+A caller that keeps the Kani 0.67.0 pin and does not adopt the new analysis
+commands needs no Kani edit. Readers new to the tool should start with the
+[users' guide](users-guide.md).
 
 ## What changed
+
+`prover-tools kani install` now selects a qualified prebuilt Kani release for
+the host target. Kani 0.67.0 and 0.68.0 are qualified on Linux and macOS for
+x86_64 and aarch64. See [Kani commands](users-guide.md#kani-commands).
 
 Three commands report what a captured verifier run proved, without needing the
 verifier installed at analysis time:
@@ -27,10 +32,12 @@ audit are adopted from combobulate and record their grammar decisions in
 
 ## What a caller needs to do
 
-Nothing, unless the caller wants the new reports. The analysis commands are
-additive: they read files and print a report, and they do not change the exit
-status of `kani exec` or `verus run`. A caller that already captures verifier
-output can pass that file to the matching `analyse-log` command.
+A caller that keeps the Kani 0.67.0 pin needs no Kani action. A caller that
+adopts Kani 0.68.0 must move `tools/kani/VERSION` and its `rust-prover-tools`
+pin together. The analysis commands are additive: they read files and print a
+report, and they do not change the exit status of `kani exec` or `verus run`. A
+caller that already captures verifier output can pass that file to the matching
+`analyse-log` command.
 
 `verus run` qualifies the selected solver on every run, whether the selection
 comes from `--z3` or from `VERUS_Z3_PATH`. A caller that exports
@@ -49,6 +56,16 @@ than guessing one.
 
 ## Compatibility
 
+- `kani install` parses the reported `cargo kani --version` on both the
+  prebuilt and `--compile` routes and fails on a mismatch unless `--no-verify`
+  is passed.
+- `kani check-version` fails on suffixed or prerelease version output such as
+  `0.68.0-rc1`, `0.68.0+build` or `0.68.0.1`. A consumer whose wrapper prints a
+  suffixed version must report a clean release version instead.
+- `kani exec` accepts Kani 0.67.0 or 0.68.0 on Linux x86_64 only. It rejects
+  mixed or unmatched `rustc-version` and `rust-toolchain-version` metadata.
+- `kani analyse-log` remains 0.67.0-only; see
+  [Kani log analysis](users-guide.md#kani-log-analysis).
 - The existing `kani exec`, `verus run` and `z3` commands keep their options
   and exit codes.
 - A selected solver continues to be exported as `VERUS_Z3_PATH` for each

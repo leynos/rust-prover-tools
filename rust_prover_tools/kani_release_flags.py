@@ -1,4 +1,4 @@
-"""Normalize inherited flags for Kani 0.67's literal-space input boundary.
+"""Normalize inherited flags for the qualified Kani releases' literal boundary.
 
 The release workflow removes only measured development acceleration settings
 and known incompatible coverage atoms. It rejects ambiguous token encodings
@@ -51,7 +51,7 @@ def _validate_token(token: str) -> None:
     token.encode("utf-8", errors="strict")
     shlex.split(token)  # Validate quotes without stripping compiler cfg syntax.
     if not token or any(char.isspace() for char in token):
-        msg = "Kani 0.67 cannot represent a whitespace-containing compiler flag"
+        msg = "Kani cannot represent a whitespace-containing compiler flag"
         raise ProverToolError(msg)
 
 

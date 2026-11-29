@@ -7,9 +7,16 @@ import typing as typ
 
 import pytest
 
+from rust_prover_tools import kani_release
 from rust_prover_tools.commands import CommandResult, run_command
 from rust_prover_tools.errors import ProverToolError
-from rust_prover_tools.kani_release import KaniExecOptions, prepare_kani_command
+from rust_prover_tools.kani_release import (
+    KANI_RELEASE_PROFILES,
+    KANI_RELEASE_VERSIONS,
+    KaniExecOptions,
+    KaniReleaseProfile,
+    prepare_kani_command,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -22,7 +29,6 @@ if typ.TYPE_CHECKING:
 @pytest.fixture(autouse=True)
 def owned_config_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Inert runtime cases exercise real validation using only owned config inputs."""
-    from rust_prover_tools import kani_release
     from rust_prover_tools.kani_release_config import check_verification_config
 
     def validate(cwd: Path, environment: cabc.Mapping[str, str]) -> VerificationConfig:
@@ -30,39 +36,6 @@ def owned_config_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         return check_verification_config(cwd, environment, search_roots=(tmp_path,))
 
     monkeypatch.setattr(kani_release, "check_verification_config", validate)
-
-
-@pytest.fixture
-def installed_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Create an inert release tree with the exact qualified metadata."""
-    monkeypatch.setattr(
-        "rust_prover_tools.kani_release.platform.machine", lambda: "x86_64"
-    )
-    root = tmp_path / "kani-0.67.0"
-    for directory in ("bin", "toolchain/bin", "toolchain/lib"):
-        (root / directory).mkdir(parents=True)
-    (root / "rustc-version").write_text(
-        "rustc 1.93.0-nightly (53732d5e0 2025-11-20)\n", encoding="utf-8"
-    )
-    (root / "rust-toolchain-version").write_text(
-        "nightly-2025-11-21-x86_64-unknown-linux-gnu\n", encoding="utf-8"
-    )
-    for name in (
-        "bin/kani-driver",
-        "bin/kani-compiler",
-        "toolchain/bin/rustc",
-        "toolchain/bin/cargo",
-    ):
-        path = root / name
-        script = (
-            '#!/bin/sh\nprintf "rustc 1.93.0-nightly (53732d5e0 2025-11-20)\\n"\n'
-            if name in {"bin/kani-compiler", "toolchain/bin/rustc"}
-            else "#!/bin/sh\nexit 0\n"
-        )
-        path.write_text(script, encoding="utf-8")
-        path.chmod(0o755)
-    (root / "toolchain/lib/libLLVM.so.21.1-rust-1.93.0-nightly").touch()
-    return root
 
 
 def test_runtime_path_wrappers_flags_and_literal_arguments(
@@ -191,6 +164,7 @@ def test_unselected_repository_logs_no_override_event(
 
 def test_backend_override_event_reports_one_selection(
     installed_release: Path,
+    release_profile: KaniReleaseProfile,
     tmp_path: Path,
     cargo_profile_project: cabc.Callable[..., dict[str, str]],
     caplog: pytest.LogCaptureFixture,
@@ -206,7 +180,7 @@ def test_backend_override_event_reports_one_selection(
     event = _backend_event(caplog)
     assert event["stage"] == "backend_overrides", "the event names the stage"
     assert event["operation"] == "backend_overrides", "the event names its operation"
-    assert event["release"] == "0.67.0", "the event names the qualified release"
+    assert event["release"] == release_profile.version, "the event names the release"
     assert event["status_class"] == "success", "the override completed"
     assert event["error_category"] == "none", "no failure category applies"
     duration = event["duration_seconds"]
@@ -262,6 +236,7 @@ def test_backend_override_event_distinguishes_duplicates_from_collisions(
 
 def test_proof_failure_preserves_backend_and_stage_events(
     installed_release: Path,
+    release_profile: KaniReleaseProfile,
     tmp_path: Path,
     cargo_profile_project: cabc.Callable[..., dict[str, str]],
     caplog: pytest.LogCaptureFixture,
@@ -269,19 +244,12 @@ def test_proof_failure_preserves_backend_and_stage_events(
     """The new decision event does not replace existing stage reporting."""
     from rust_prover_tools.kani_release import exec_kani
 
-    compiler = installed_release / "toolchain/bin/rustc"
-    compiler.write_text(
-        '#!/bin/sh\nprintf "rustc 1.93.0-nightly (53732d5e0 2025-11-20)\\n"\n',
-        encoding="utf-8",
-    )
-    (installed_release / "bin/kani-compiler").write_text(
-        compiler.read_text(encoding="utf-8"), encoding="utf-8"
-    )
+    verifier = release_profile.verifier_identities[0]
     driver = installed_release / "bin/kani-driver"
     driver.write_text(
         (
             '#!/bin/sh\nif [ "$1" = "kani" ] && [ "$2" = "--version" ]; '
-            'then printf "kani 0.67.0\\n"; exit 0; fi\nexit 23\n'
+            f'then printf "%s\\n" "{verifier}"; exit 0; fi\nexit 23\n'
         ),
         encoding="utf-8",
     )
@@ -305,6 +273,9 @@ def test_proof_failure_preserves_backend_and_stage_events(
         "verifier_identity",
         "proof",
     ], "the decision and every execution stage must both report, in order"
+    assert {stage["release"] for stage in stages} == {release_profile.version}, (
+        "every event should name the selected release"
+    )
     proof = next(stage for stage in stages if stage["stage"] == "proof")
     assert proof["status_class"] == "nonzero", "the proof failure must be classified"
     assert proof["error_category"] == "command", "the failure came from the command"
@@ -345,6 +316,155 @@ def test_rejects_mismatched_runtime_metadata(
         )
 
 
+def test_mixed_release_metadata_matches_no_profile(
+    installed_release: Path,
+    release_profile: KaniReleaseProfile,
+    tmp_path: Path,
+) -> None:
+    """A compiler from one release and a toolchain from another are rejected."""
+    other = _other_profile(release_profile)
+    (installed_release / "rust-toolchain-version").write_text(
+        f"{other.toolchain}\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ProverToolError, match="qualified releases") as excinfo:
+        prepare_kani_command(
+            KaniExecOptions(installed_release, tmp_path, ("list",)), {}
+        )
+
+    message = str(excinfo.value)
+    for version in KANI_RELEASE_VERSIONS:
+        assert version in message, "the rejection should list every qualified release"
+    assert release_profile.rustc_identity in message, (
+        "the rejection should identify the actual rustc metadata"
+    )
+    assert other.toolchain in message, (
+        "the rejection should identify the actual toolchain metadata"
+    )
+
+
+@pytest.mark.parametrize("kind", ["missing", "mixed"])
+def test_metadata_failure_emits_one_validation_event(
+    installed_release: Path,
+    release_profile: KaniReleaseProfile,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    kind: str,
+) -> None:
+    """Missing or mixed metadata fails inside the observed validation stage."""
+    caplog.set_level("INFO", logger="rust_prover_tools.kani_release")
+    if kind == "missing":
+        (installed_release / "rustc-version").unlink()
+    else:
+        other = _other_profile(release_profile)
+        (installed_release / "rust-toolchain-version").write_text(
+            f"{other.toolchain}\n", encoding="utf-8"
+        )
+
+    with pytest.raises(ProverToolError):
+        kani_release.exec_kani(
+            KaniExecOptions(installed_release, tmp_path, ("list",)),
+            {"CARGO_HOME": str(tmp_path / "cargo-home")},
+        )
+
+    records = [
+        record.__dict__
+        for record in caplog.records
+        if record.name == "rust_prover_tools.kani_release"
+    ]
+    assert [record["stage"] for record in records] == ["validation"]
+    assert records[0]["status_class"] == "failure"
+    assert records[0]["error_category"] == "validation"
+    assert records[0]["release"] == "unselected", (
+        "a failed selection must not claim an unidentified release"
+    )
+
+
+def test_missing_installation_emits_one_validation_event(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A missing installation root is reported as a validation failure."""
+    caplog.set_level("INFO", logger="rust_prover_tools.kani_release")
+
+    with pytest.raises(ProverToolError):
+        kani_release.exec_kani(
+            KaniExecOptions(tmp_path / "missing", tmp_path, ("list",)),
+            {"CARGO_HOME": str(tmp_path / "cargo-home")},
+        )
+
+    records = [
+        record.__dict__
+        for record in caplog.records
+        if record.name == "rust_prover_tools.kani_release"
+    ]
+    assert [record["stage"] for record in records] == ["validation"]
+    assert records[0]["release"] == "unselected"
+
+
+def test_missing_release_llvm_runtime_is_rejected(
+    installed_release: Path,
+    release_profile: KaniReleaseProfile,
+    tmp_path: Path,
+) -> None:
+    """The profile's exact LLVM runtime must exist under the selected toolchain."""
+    (installed_release / "toolchain/lib" / release_profile.llvm_runtime).unlink()
+
+    with pytest.raises(ProverToolError, match="LLVM"):
+        prepare_kani_command(
+            KaniExecOptions(installed_release, tmp_path, ("list",)), {}
+        )
+
+
+def test_profiles_list_each_qualified_release_once() -> None:
+    """The qualified set is explicit and every profile carries its identities."""
+    assert KANI_RELEASE_VERSIONS == ("0.67.0", "0.68.0")
+    assert len(set(KANI_RELEASE_VERSIONS)) == len(KANI_RELEASE_PROFILES)
+    for profile in KANI_RELEASE_PROFILES:
+        assert profile.rustc_identity.startswith("rustc ")
+        assert profile.toolchain.startswith("nightly-")
+        assert profile.llvm_runtime.startswith("libLLVM.so.")
+        assert profile.verifier_identities
+
+
+def test_cross_release_compiler_identity_is_rejected_before_proof(
+    installed_release: Path,
+    release_profile: KaniReleaseProfile,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A compiler from another qualified release cannot supply the identity."""
+    from rust_prover_tools.kani_release import exec_kani
+
+    other = _other_profile(release_profile)
+    seen: list[CommandSpec] = []
+    marker = tmp_path / "proof-started"
+
+    def capture(spec: CommandSpec) -> CommandResult:
+        """Report the other release's compiler and record every child command."""
+        seen.append(spec)
+        if spec.argv[-1] != "--version":
+            marker.touch()
+            return CommandResult("proof-output", "proof-error", 0)
+        identity = (
+            release_profile.verifier_identities[0]
+            if spec.argv[0].endswith("/kani-driver")
+            else other.rustc_identity
+        )
+        return CommandResult(identity, "", 0)
+
+    monkeypatch.setattr(kani_release, "run_command", capture)
+
+    with pytest.raises(ProverToolError, match="rustc identity"):
+        exec_kani(
+            KaniExecOptions(installed_release, tmp_path, ("list",)),
+            {"CARGO_HOME": str(tmp_path / "cargo-home")},
+        )
+
+    assert seen, "the rustc identity query should have run"
+    assert not marker.exists(), "the proof must not start after identity drift"
+
+
 def test_real_cuprum_child_retains_scope_and_nonzero_status(
     installed_release: Path, tmp_path: Path
 ) -> None:
@@ -379,31 +499,27 @@ def test_real_cuprum_child_retains_scope_and_nonzero_status(
 
 
 def test_identity_queries_use_admission_and_proof_failure_survives(
-    installed_release: Path, tmp_path: Path
+    installed_release: Path,
+    release_profile: KaniReleaseProfile,
+    tmp_path: Path,
 ) -> None:
     """Actual Cuprum execution retains admission even for compiler identity."""
     from rust_prover_tools.kani_release import exec_kani
 
     compiler = installed_release / "toolchain/bin/rustc"
-    compiler.write_text(
-        '#!/bin/sh\nprintf "rustc 1.93.0-nightly (53732d5e0 2025-11-20)\\n"\n',
-        encoding="utf-8",
-    )
-    trace = tmp_path / "admitted"
-    (installed_release / "bin/kani-compiler").write_text(
-        compiler.read_text(encoding="utf-8"), encoding="utf-8"
-    )
     wrapper = tmp_path / "wrapper"
+    trace = tmp_path / "admitted"
     wrapper.write_text(
         f'#!/bin/sh\nprintf "%s\\n" "$1" >> "{trace}"\nexec "$@"\n',
         encoding="utf-8",
     )
     wrapper.chmod(0o755)
+    verifier = release_profile.verifier_identities[0]
     driver = installed_release / "bin/kani-driver"
     driver.write_text(
         (
             '#!/bin/sh\nif [ "$1" = "kani" ] && [ "$2" = "--version" ]; '
-            'then printf "kani 0.67.0\\n"; exit 0; fi\nprintf '
+            f'then printf "%s\\n" "{verifier}"; exit 0; fi\nprintf '
             '"proof-output\\n"\nprintf "proof-error\\n" >&2\nexit 23\n'
         ),
         encoding="utf-8",
@@ -424,27 +540,23 @@ def test_identity_queries_use_admission_and_proof_failure_survives(
 
 
 def test_public_cli_preserves_verifier_failure(
-    installed_release: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    installed_release: Path,
+    release_profile: KaniReleaseProfile,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The public command cannot turn a verifier failure into CLI success."""
     from rust_prover_tools.cli import app
 
-    compiler = installed_release / "toolchain/bin/rustc"
-    compiler.write_text(
-        '#!/bin/sh\nprintf "rustc 1.93.0-nightly (53732d5e0 2025-11-20)\\n"\n',
-        encoding="utf-8",
-    )
-    (installed_release / "bin/kani-compiler").write_text(
-        compiler.read_text(encoding="utf-8"), encoding="utf-8"
-    )
     wrapper = tmp_path / "wrapper"
     wrapper.write_text('#!/bin/sh\nexec "$@"\n', encoding="utf-8")
     wrapper.chmod(0o755)
+    verifier = release_profile.verifier_identities[0]
     driver = installed_release / "bin/kani-driver"
     driver.write_text(
         (
             '#!/bin/sh\nif [ "$1" = "kani" ] && [ "$2" = "--version" ]; '
-            'then printf "kani 0.67.0\\n"; exit 0; fi\nexit 23\n'
+            f'then printf "%s\\n" "{verifier}"; exit 0; fi\nexit 23\n'
         ),
         encoding="utf-8",
     )
@@ -476,17 +588,29 @@ def test_driver_symlink_cannot_select_another_installation(
         )
 
 
+def _other_profile(profile: KaniReleaseProfile) -> KaniReleaseProfile:
+    """Return the other qualified release profile."""
+    return next(
+        candidate
+        for candidate in KANI_RELEASE_PROFILES
+        if candidate.version != profile.version
+    )
+
+
 def test_verifier_binary_drift_is_rejected_before_proof(
-    installed_release: Path, tmp_path: Path
+    installed_release: Path,
+    release_profile: KaniReleaseProfile,
+    tmp_path: Path,
 ) -> None:
     """Metadata alone cannot qualify a different verifier binary."""
     from rust_prover_tools.kani_release import exec_kani
 
+    other = _other_profile(release_profile)
     driver = installed_release / "bin/kani-driver"
     marker = tmp_path / "proof-started"
     driver.write_text(
         '#!/bin/sh\nif [ "$2" = "--version" ]; '
-        'then printf "kani 0.68.0\\n"; exit 0; fi\n'
+        f'then printf "%s\\n" "{other.verifier_identities[0]}"; exit 0; fi\n'
         f'touch "{marker}"\n',
         encoding="utf-8",
     )
@@ -551,6 +675,7 @@ def test_public_cli_converts_literal_path_arguments(
 )
 def test_public_cli_preserves_optional_compiler_wrappers(
     installed_release: Path,
+    release_profile: KaniReleaseProfile,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     outer: str | None,
@@ -581,9 +706,9 @@ def test_public_cli_preserves_optional_compiler_wrappers(
         if spec.argv[-1] != "--version":
             return CommandResult("proof-output", "proof-error", 23)
         identity = (
-            "kani 0.67.0"
+            release_profile.verifier_identities[0]
             if spec.argv[0].endswith("/kani-driver")
-            else "rustc 1.93.0-nightly (53732d5e0 2025-11-20)"
+            else release_profile.rustc_identity
         )
         return CommandResult(identity, "", 0)
 

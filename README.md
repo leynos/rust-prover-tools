@@ -63,13 +63,19 @@ prover-tools kani install
 prover-tools kani check-version
 ```
 
-`kani install` downloads the pinned prebuilt Kani release for Linux x86_64,
-verifies both archives, extracts `cargo-kani` and `kani` into Cargo's binary
-directory (`$CARGO_HOME/bin`, or `~/.cargo/bin`), and runs
-`cargo kani setup --use-local-bundle`. Use `--compile` only when a prebuilt
-release is unsuitable; it builds Kani from source with `cargo install`.
+`kani install` selects a qualified prebuilt Kani release for the host target,
+verifies both publisher-pinned archives, extracts `cargo-kani` and `kani` into
+Cargo's binary directory (`$CARGO_HOME/bin`, or `~/.cargo/bin`), runs
+`cargo kani setup --use-local-bundle`, and checks the reported version. Kani
+0.67.0 and 0.68.0 are qualified on Linux and macOS for x86_64 and aarch64. Use
+`--compile` only when a prebuilt release is unsuitable; it builds Kani from
+source with `cargo install`.
 
-To execute an already installed, supported Kani release on Linux x86_64:
+The example above keeps 0.67.0. A consumer moves `tools/kani/VERSION` and its
+`rust-prover-tools` pin together when it adopts 0.68.0.
+
+To execute an already installed, qualified Kani 0.67.0 or 0.68.0 release on
+Linux x86_64:
 
 ```bash
 prover-tools kani exec --installation "$HOME/.kani/kani-0.67.0" \

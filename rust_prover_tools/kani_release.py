@@ -1,9 +1,12 @@
-"""Explicit, admission-preserving execution of the qualified Kani release.
+"""Explicit, admission-preserving execution of a qualified Kani release.
 
 This route never downloads, installs, or changes the selected installation.
-Kani 0.67 on Linux is the sole qualification target; snapshot execution remains
-separate from this legacy boundary. Cargo configuration and compiler flags are
-validated by the feature helpers before Cuprum runs the selected release.
+Kani 0.67.0 and 0.68.0 on Linux x86_64 are the qualified releases; snapshot
+execution remains separate from this legacy boundary. The installation's own
+`rustc-version` and `rust-toolchain-version` metadata select exactly one
+release profile, and that profile supplies every expected identity. Cargo
+configuration and compiler flags are validated by the feature helpers before
+Cuprum runs the selected release.
 """
 
 from __future__ import annotations
@@ -28,71 +31,35 @@ from rust_prover_tools.kani_release_config import (
     checked_resolve,
     checked_stat,
 )
+from rust_prover_tools.kani_release_events import (
+    StageEvent,
+    emit_stage_event,
+    observe_stage,
+)
 from rust_prover_tools.kani_release_flags import verification_flags
+from rust_prover_tools.kani_release_profile import (
+    KANI_RELEASE_PROFILES,
+    KANI_RELEASE_VERSIONS,
+    KaniReleaseProfile,
+    select_release_profile,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
 
-_RUSTC_IDENTITY = "rustc 1.93.0-nightly (53732d5e0 2025-11-20)"
-_TOOLCHAIN_IDENTITY = "nightly-2025-11-21-x86_64-unknown-linux-gnu"
+    from rust_prover_tools.commands import CommandResult
+
+__all__ = (
+    "KANI_RELEASE_PROFILES",
+    "KANI_RELEASE_VERSIONS",
+    "KaniExecOptions",
+    "KaniReleaseProfile",
+    "exec_kani",
+    "prepare_kani_command",
+)
+
 _LOGGER = logging.getLogger(__name__)
-
-
-def _status_class(status: int) -> str:
-    """Describe outcomes without including commands or captured user payload."""
-    if status == 0:
-        return "success"
-    return "signal" if status < 0 else "nonzero"
-
-
-def _emit_stage_event(
-    stage: str, started: float, fields: cabc.Mapping[str, object]
-) -> None:
-    """Emit one bounded event for a completed stage, without private payloads.
-
-    Every record on this logger carries the same fields, so an application sink
-    can read ``stage`` without inspecting the message. A caller may add counts
-    that describe a decision, but never names, paths, arguments, or output.
-    """
-    _LOGGER.info(
-        "Kani execution stage completed",
-        extra={
-            "stage": stage,
-            "release": "0.67.0",
-            "duration_seconds": time.monotonic() - started,
-            **fields,
-        },
-    )
-
-
-def _observe_stage[T](
-    stage: str,
-    operation: cabc.Callable[[], T],
-    *,
-    status_of: cabc.Callable[[T], int] | None = None,
-) -> T:
-    """Emit one opt-in structured event for a boundary stage, without payloads."""
-    started = time.monotonic()
-    status, category = "failure", "unexpected"
-    try:
-        result = operation()
-    except CommandFailedError as exc:
-        status, category = _status_class(exc.exit_code), "command"
-        raise
-    except ProverToolError:
-        category = "validation"
-        raise
-    else:
-        status = _status_class(status_of(result) if status_of else 0)
-        category = "none" if status == "success" else "command"
-        return result
-    finally:
-        # INFO keeps the normal CLI output unchanged unless the application
-        # explicitly enables logging. Never attach exception text or traceback.
-        _emit_stage_event(
-            stage, started, {"status_class": status, "error_category": category}
-        )
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -104,24 +71,6 @@ class KaniExecOptions:
     arguments: tuple[str, ...]
 
 
-def _check_release_metadata(root: Path) -> None:
-    """Require the declared compiler and toolchain to match the measured ABI."""
-    try:
-        identity = (root / "rustc-version").read_text(encoding="utf-8").strip()
-        toolchain = (
-            (root / "rust-toolchain-version").read_text(encoding="utf-8").strip()
-        )
-    except (OSError, UnicodeError) as exc:
-        msg = "Kani exec requires a complete, explicitly selected release installation"
-        raise ProverToolError(msg) from exc
-    if (identity, toolchain) != (_RUSTC_IDENTITY, _TOOLCHAIN_IDENTITY):
-        msg = (
-            "Kani release compiler identity is outside the qualified "
-            "0.67.0 installation"
-        )
-        raise ProverToolError(msg)
-
-
 def _is_executable(path: Path) -> bool:
     """Distinguish missing/non-regular assets before checking execute access."""
     metadata = checked_stat(path)
@@ -130,12 +79,12 @@ def _is_executable(path: Path) -> bool:
     return stat.S_ISREG(metadata.st_mode) and os.access(path, os.X_OK)
 
 
-def _validate_installation(root: Path) -> None:
+def _validate_installation(root: Path, profile: KaniReleaseProfile) -> None:
     """Validate the measured ABI metadata and required runtime assets."""
     if sys.platform != "linux" or platform.machine() != "x86_64":
-        msg = "Kani exec currently qualifies only the Linux x86_64 0.67.0 release"
+        qualified = ", ".join(KANI_RELEASE_VERSIONS)
+        msg = f"Kani exec currently qualifies only Linux x86_64 releases: {qualified}"
         raise ProverToolError(msg)
-    _check_release_metadata(root)
     for relative in (
         "bin/kani-driver",
         "bin/kani-compiler",
@@ -156,7 +105,7 @@ def _validate_installation(root: Path) -> None:
         if resolved.parent != toolchain / "bin":
             msg = "Kani executable must remain in the selected toolchain bin directory"
             raise ProverToolError(msg)
-    runtime = root / "toolchain/lib/libLLVM.so.21.1-rust-1.93.0-nightly"
+    runtime = root / "toolchain/lib" / profile.llvm_runtime
     metadata = checked_stat(runtime)
     if metadata is None or not stat.S_ISREG(metadata.st_mode):
         msg = "Kani release matching LLVM runtime is missing"
@@ -177,7 +126,11 @@ def _validate_arguments(arguments: tuple[str, ...]) -> None:
         raise ProverToolError(msg)
 
 
-def _apply_backend_overrides(child: dict[str, str], config: VerificationConfig) -> None:
+def _apply_backend_overrides(
+    child: dict[str, str],
+    config: VerificationConfig,
+    release: str,
+) -> None:
     """Pin every accepted profile backend to LLVM inside the child only.
 
     Cargo reads `CARGO_PROFILE_<NAME>_CODEGEN_BACKEND` in preference to profile
@@ -197,8 +150,9 @@ def _apply_backend_overrides(child: dict[str, str], config: VerificationConfig) 
     # values. A collision means two spellings share one normalized variable;
     # one profile declared in several files is a duplicate, not a collision.
     # The event keeps the stage schema so a sink can read every record alike.
-    _emit_stage_event(
-        "backend_overrides",
+    emit_stage_event(
+        StageEvent("backend_overrides", release),
+        _LOGGER,
         started,
         {
             "status_class": "success",
@@ -208,6 +162,54 @@ def _apply_backend_overrides(child: dict[str, str], config: VerificationConfig) 
             "variable_count": len(variables),
             "collision_count": len(spellings) - len(variables),
         },
+    )
+
+
+def _prepare_kani_command(
+    options: KaniExecOptions,
+    environment: cabc.Mapping[str, str],
+    *,
+    root: Path | None = None,
+    profile: KaniReleaseProfile | None = None,
+) -> CommandSpec:
+    """Build the validated verifier command for an already selected release."""
+    if root is None:
+        root = checked_resolve(options.installation)
+    directory = checked_stat(options.cwd)
+    if directory is None or not stat.S_ISDIR(directory.st_mode):
+        msg = "Kani exec requires an existing proof working directory"
+        raise ProverToolError(msg)
+    cwd = checked_resolve(options.cwd)
+    if profile is None:
+        profile = select_release_profile(root)
+    _validate_installation(root, profile)
+    _validate_arguments(options.arguments)
+    config = check_verification_config(cwd, environment)
+    flags = verification_flags(environment)
+    child = dict(environment)
+    _apply_backend_overrides(child, config, profile.version)
+    child["LD_LIBRARY_PATH"] = runtime_search_path(
+        root / "toolchain/lib", child.get("LD_LIBRARY_PATH", "")
+    )
+    child["RUSTFLAGS"] = " ".join(flags)
+    # Cuprum overlays rather than replaces the environment. Both spellings
+    # carry equivalent sanitized flags; Kani synthesizes encoded flags from the
+    # plain spelling before launching its bundled Cargo.
+    child["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+    path_prefix = (
+        str(root / "toolchain/bin"),
+        str(root / "bin"),
+        str(root / "pyroot/bin"),
+    )
+    for variable, prefix in (
+        ("PATH", path_prefix),
+        ("PYTHONPATH", (str(root / "pyroot"),)),
+    ):
+        inherited = child.get(variable)
+        child[variable] = os.pathsep.join((*prefix, inherited) if inherited else prefix)
+    child["RUSTUP_TOOLCHAIN"] = profile.toolchain
+    return CommandSpec(
+        (str(root / "bin/kani-driver"), "kani", *options.arguments), cwd=cwd, env=child
     )
 
 
@@ -233,73 +235,52 @@ def prepare_kani_command(
     ProverToolError
         Installation, arguments, or configuration cannot be qualified safely.
     """
-    root = checked_resolve(options.installation)
-    directory = checked_stat(options.cwd)
-    if directory is None or not stat.S_ISDIR(directory.st_mode):
-        msg = "Kani exec requires an existing proof working directory"
-        raise ProverToolError(msg)
-    cwd = checked_resolve(options.cwd)
-    _validate_installation(root)
-    _validate_arguments(options.arguments)
-    config = check_verification_config(cwd, environment)
-    flags = verification_flags(environment)
-    child = dict(environment)
-    _apply_backend_overrides(child, config)
-    child["LD_LIBRARY_PATH"] = runtime_search_path(
-        root / "toolchain/lib", child.get("LD_LIBRARY_PATH", "")
-    )
-    child["RUSTFLAGS"] = " ".join(flags)
-    # Cuprum overlays rather than replaces the environment. Both spellings
-    # carry equivalent sanitized flags; Kani 0.67 synthesizes encoded flags
-    # from the plain spelling before launching its bundled Cargo.
-    child["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
-    path_prefix = (
-        str(root / "toolchain/bin"),
-        str(root / "bin"),
-        str(root / "pyroot/bin"),
-    )
-    for variable, prefix in (
-        ("PATH", path_prefix),
-        ("PYTHONPATH", (str(root / "pyroot"),)),
-    ):
-        inherited = child.get(variable)
-        child[variable] = os.pathsep.join((*prefix, inherited) if inherited else prefix)
-    child["RUSTUP_TOOLCHAIN"] = _TOOLCHAIN_IDENTITY
-    return CommandSpec(
-        (str(root / "bin/kani-driver"), "kani", *options.arguments), cwd=cwd, env=child
-    )
+    return _prepare_kani_command(options, environment)
 
 
-def _checked_identity(spec: CommandSpec, argv: tuple[str, ...], expected: str) -> None:
+def _checked_identity(
+    spec: CommandSpec,
+    argv: tuple[str, ...],
+    expected: str,
+    tool: str,
+) -> None:
     """Query a selected tool without masking nonzero status or identity drift."""
     result = run_command(CommandSpec(argv, cwd=spec.cwd, env=spec.env))
     if result.exit_code != 0:
         raise CommandFailedError(argv[0], result.exit_code, result.stderr)
-    if result.stdout.strip() != expected:
+    actual = result.stdout.strip()
+    if actual != expected:
         msg = (
-            "Kani selected binary identity does not match the qualified "
-            "release metadata"
+            f"Kani {tool} identity does not match the qualified release "
+            f"metadata: expected {expected!r}, found {actual!r}"
         )
         raise ProverToolError(msg)
 
 
-def _checked_verifier(spec: CommandSpec) -> None:
-    """Accept only the qualified stable driver's complete version response."""
+def _checked_verifier(spec: CommandSpec, profile: KaniReleaseProfile) -> None:
+    """Accept only the qualified driver's complete version response."""
     version = run_command(
         CommandSpec((spec.argv[0], "kani", "--version"), cwd=spec.cwd, env=spec.env)
     )
     if version.exit_code != 0:
         raise CommandFailedError(spec.argv[0], version.exit_code, version.stderr)
-    if (version.stdout + version.stderr).strip() not in {
-        "kani 0.67.0",
-        "cargo-kani 0.67.0",
-    }:
-        msg = "Kani selected verifier identity is outside the qualified 0.67.0 release"
+    output = (version.stdout + version.stderr).strip()
+    if output not in profile.verifier_identities:
+        expected = " or ".join(repr(value) for value in profile.verifier_identities)
+        msg = (
+            "Kani selected verifier identity is outside the qualified "
+            f"{profile.version} release: expected {expected}, found {output!r}"
+        )
         raise ProverToolError(msg)
 
 
+def _proof_status(result: object) -> int:
+    """Return the child status from a proof-run command result."""
+    return typ.cast("CommandResult", result).exit_code
+
+
 def exec_kani(options: KaniExecOptions, environment: cabc.Mapping[str, str]) -> int:
-    """Validate identities and stream a legacy release invocation through Cuprum.
+    """Validate identities and stream a qualified release invocation through Cuprum.
 
     Parameters
     ----------
@@ -320,27 +301,52 @@ def exec_kani(options: KaniExecOptions, environment: cabc.Mapping[str, str]) -> 
     CommandFailedError
         An identity query failed before proof execution.
     """
-    spec = _observe_stage(
-        "validation", partial(prepare_kani_command, options, environment)
+    selected: KaniReleaseProfile | None = None
+
+    def prepare() -> tuple[CommandSpec, KaniReleaseProfile, Path]:
+        """Resolve, select and validate the release inside the observed stage."""
+        nonlocal selected
+        root = checked_resolve(options.installation)
+        selected = select_release_profile(root)
+        spec = _prepare_kani_command(
+            options,
+            environment,
+            root=root,
+            profile=selected,
+        )
+        return spec, selected, root
+
+    spec, profile, root = observe_stage(
+        StageEvent(
+            "validation",
+            lambda: selected.version if selected is not None else "unselected",
+        ),
+        _LOGGER,
+        prepare,
     )
-    root = checked_resolve(options.installation)
     chain = admission_chain(environment)
-    for stage, relative in (
-        ("rustc_identity", "toolchain/bin/rustc"),
-        ("compiler_identity", "bin/kani-compiler"),
+    for stage, relative, tool in (
+        ("rustc_identity", "toolchain/bin/rustc", "rustc"),
+        ("compiler_identity", "bin/kani-compiler", "compiler"),
     ):
-        _observe_stage(
-            stage,
+        observe_stage(
+            StageEvent(stage, profile.version),
+            _LOGGER,
             partial(
                 _checked_identity,
                 spec,
                 (*chain, str(root / relative), "--version"),
-                _RUSTC_IDENTITY,
+                profile.rustc_identity,
+                tool,
             ),
         )
-    _observe_stage("verifier_identity", partial(_checked_verifier, spec))
-    return _observe_stage(
-        "proof",
+    observe_stage(
+        StageEvent("verifier_identity", profile.version),
+        _LOGGER,
+        partial(_checked_verifier, spec, profile),
+    )
+    return observe_stage(
+        StageEvent("proof", profile.version, _proof_status),
+        _LOGGER,
         partial(run_command, dc.replace(spec, echo=True)),
-        status_of=lambda result: result.exit_code,
     ).exit_code

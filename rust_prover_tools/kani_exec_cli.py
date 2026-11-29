@@ -22,7 +22,7 @@ def kani_exec(
     cwd: str,
     extra_arg: typ.Annotated[list[str], Parameter(allow_repeating=True)],
 ) -> int:
-    """Execute an already installed, qualified Kani 0.67 Linux release.
+    """Execute an already installed, qualified Kani Linux release.
 
     Parameters
     ----------
