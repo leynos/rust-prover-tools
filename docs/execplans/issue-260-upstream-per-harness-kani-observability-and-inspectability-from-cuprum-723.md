@@ -802,8 +802,9 @@ another full review until the programme is complete.
 
 Batches one to three are complete at `fd01bfd`, and incremental review
 `6092727650` is closed at `1680138`. Together they closed twenty-one of the
-full review's 31 actionable comments; ten test-strength comments remain open,
-listed below.
+full review's 31 actionable comments; the remaining ten test-strength comments
+were closed in the final batch after `d130146`, and the section below records
+the final state.
 
 - Production batch `242d5e0` — complete, 3,518 passed and 20 skipped. Closed
   the ExecPlan stopped-verdict and `classify` findings, the migration guide's
@@ -820,9 +821,10 @@ listed below.
 - Record batch `fd01bfd` — complete, documentation only. The roadmap records
   the full-review head.
 
-All 31 full-review comments are now closed: the ten test-strength comments were
-closed in the final batch at the head recorded above. The branch is ready for
-an incremental approval review.
+Final state: all 31 full-review comments are addressed in this branch, the ten
+test-strength comments included. The branch is ready for an incremental
+approval review; any thread still open on GitHub is awaiting that review rather
+than an unimplemented fix.
 
 ## Surprises & discoveries
 
