@@ -80,5 +80,11 @@ class TaskCancellations:
             The running task's cancellation count, or zero when no task is
             running (for example, at module import).
         """
-        task = asyncio.current_task()
+        try:
+            task = asyncio.current_task()
+        except RuntimeError:
+            # `current_task` resolves the running loop and raises when there is
+            # none, as at module import, so the documented zero result needs
+            # this catch as well as the absent-task check.
+            return 0
         return 0 if task is None else task.cancelling()

@@ -38,12 +38,16 @@ def test_a_missing_identity_is_reported_once_per_occurrence() -> None:
     assert not drift.is_empty
 
 
-def test_a_duplicate_execution_is_reported_as_duplicate_and_unexpected() -> None:
-    """A second execution exceeds the expected multiset in two ways."""
+def test_a_duplicate_execution_is_reported_as_duplicate_not_unexpected() -> None:
+    """A second execution is the duplicate count, not an unexpected identity.
+
+    The identity was expected, so only `duplicate` may name it; reporting it
+    in `unexpected` too would count one extra execution as two drift entries.
+    """
     drift = compare_identities(("a::x",), ("a::x", "a::x"))
 
     assert drift.duplicate == ("a::x",)
-    assert drift.unexpected == ("a::x",)
+    assert drift.unexpected == ()
     assert not drift.missing
 
 
@@ -52,6 +56,28 @@ def test_an_unexpected_identity_is_reported() -> None:
     drift = compare_identities(("a::x",), ("a::x", "a::surprise"))
 
     assert drift.unexpected == ("a::surprise",)
+    assert not drift.missing
+
+
+@pytest.mark.parametrize(
+    ("expected", "executed", "duplicate", "unexpected"),
+    [
+        (("a::x",), ("a::x", "a::x"), ("a::x",), ()),
+        (("a::x",), ("a::x", "a::y"), (), ("a::y",)),
+        (("a::x", "a::x"), ("a::x", "a::x"), (), ()),
+    ],
+)
+def test_drift_fields_do_not_double_count_a_repeated_identity(
+    expected: tuple[str, ...],
+    executed: tuple[str, ...],
+    duplicate: tuple[str, ...],
+    unexpected: tuple[str, ...],
+) -> None:
+    """Each kind of drift appears in exactly one field."""
+    drift = compare_identities(expected, executed)
+
+    assert drift.duplicate == duplicate
+    assert drift.unexpected == unexpected
     assert not drift.missing
 
 
@@ -107,13 +133,22 @@ _IDENTITIES = st.sampled_from(("a::x", "a::y", "b::x", "b::z"))
 def test_drift_reconstructs_the_multiset_difference(
     expected: list[str], executed: list[str]
 ) -> None:
-    """The reported drift is exactly the two multiset differences."""
+    """The reported drift is the multiset difference, less repeated expectations.
+
+    `missing` is the whole expected-minus-executed difference. `unexpected` is
+    that same difference restricted to identities with no expected occurrence,
+    because an excess occurrence of a repeated identity is the `duplicate`
+    count rather than an identity nobody asked for.
+    """
     drift = compare_identities(expected, executed)
 
     wanted = collections.Counter(expected)
     seen = collections.Counter(executed)
+    unanticipated = collections.Counter(
+        identity for identity in (seen - wanted).elements() if identity not in wanted
+    )
     assert collections.Counter(drift.missing) == wanted - seen
-    assert collections.Counter(drift.unexpected) == seen - wanted
+    assert collections.Counter(drift.unexpected) == unanticipated
 
 
 @settings(max_examples=60, deadline=None)

@@ -184,7 +184,24 @@ class RunningHarness:
 
 
 def exit_status(code: int | None) -> LaunchResult:
-    """Translate a Cuprum exit status into the typed launch result."""
+    """Translate a Cuprum exit status into the typed launch result.
+
+    Parameters
+    ----------
+    code : int | None
+        Status Cuprum settled with. A negative value encodes a signal number,
+        as ``subprocess`` and the operating system report it, so ``-15`` means
+        the child ended by signal 15. `None` means no status exists, which is
+        what a run the supervisor stopped usually leaves behind because a
+        signalled child never reports one itself.
+
+    Returns
+    -------
+    LaunchResult
+        The status as an exit code, with the signal number also filled in when
+        the code was negative. `None` maps to a result with neither an exit
+        code nor a signal, so callers can tell "no status" from "exited zero".
+    """
     if code is None:
         return LaunchResult(exit_code=None, signal_number=None)
     if code < 0:

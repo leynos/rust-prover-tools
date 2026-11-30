@@ -3,10 +3,41 @@
 from __future__ import annotations
 
 import dataclasses as dc
+import typing as typ
 
 import pytest
 
-from rust_prover_tools.supervision import Diagnostics, MemorySink
+from rust_prover_tools.supervision import Diagnostics, JsonlSink, MemorySink
+
+
+class _PrefixThenFails:
+    """A handle that accepts part of a record and then raises.
+
+    The failure is a `RuntimeError`, which is neither an `OSError` nor a
+    `ValueError`, so only a sink that marks every failure after a write starts
+    will refuse its later records.
+    """
+
+    #: The sink only reads and writes through this handle, so a duck-typed
+    #: stand-in is announced as the text stream the sink's type asks for.
+    encoding: str | None = "utf-8"
+
+    def __init__(self, error: BaseException, prefix: str = '{"partial":') -> None:
+        """Remember the failure and the bytes written before it."""
+        self._error = error
+        self._prefix = prefix
+        self.written: list[str] = []
+
+    def write(self, text: str) -> int:
+        """Write a prefix, then fail if this is the first record write."""
+        if text.endswith("\n") and not self.written:
+            self.written.append(self._prefix)
+            raise self._error
+        self.written.append(text)
+        return len(text)
+
+    def flush(self) -> None:
+        """Accept the flush; the failure is on the first write."""
 
 
 class _FailsOnKind:
@@ -121,6 +152,32 @@ def test_a_flush_failure_does_not_stop_the_other_sink() -> None:
 
     assert other.flushes == 1, "the other sink was skipped"
     assert diagnostics.error is failure
+
+
+def test_a_partial_jsonl_write_marks_the_sink_failed_for_any_error() -> None:
+    """A handle that wrote a prefix is failed even for an unrelated error.
+
+    The sink's `failed` contract covers any write that left the offset
+    uncertain. Before this was enforced for every exception, a `RuntimeError`
+    after a partial record let the next record be appended after the partial
+    bytes on the same line, which is no longer valid JSON.
+    """
+    failure = RuntimeError("the handle broke mid-record")
+    handle = _PrefixThenFails(failure)
+    sink = JsonlSink(typ.cast("typ.TextIO", handle), max_line_bytes=100)
+
+    with pytest.raises(RuntimeError, match="broke mid-record"):
+        sink.write({"record": "run-start"})
+
+    assert sink.failed, "a partial write did not mark the sink failed"
+    assert handle.written == ['{"partial":']
+
+    human = MemorySink()
+    diagnostics = Diagnostics(jsonl=sink, human=human)
+
+    assert diagnostics.emit({"record": "run-finish"}) is None
+    assert handle.written == ['{"partial":'], "a later emit reached the handle"
+    assert human.records, "the failed JSONL sink starved the human log"
 
 
 def test_an_oserror_is_retained_rather_than_raised() -> None:

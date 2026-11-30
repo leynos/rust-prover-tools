@@ -58,6 +58,8 @@ __all__ = (
     "KANI_RELEASE_VERSIONS",
     "KaniExecOptions",
     "KaniReleaseProfile",
+    "checked_identity",
+    "checked_verifier",
     "exec_kani",
     "prepare_kani_command",
     "prepare_kani_installation",
@@ -270,13 +272,14 @@ def prepare_kani_installation(
     so the environment is replaced rather than overlaid: a later host change
     cannot reach a derived command.
     """
-    spec = _prepare_kani_command(options, environment, validate_arguments=False)
-    return dc.replace(spec, env_mode=EnvMode.REPLACE), checked_resolve(
-        options.installation
+    root = checked_resolve(options.installation)
+    spec = _prepare_kani_command(
+        options, environment, root=root, validate_arguments=False
     )
+    return dc.replace(spec, env_mode=EnvMode.REPLACE), root
 
 
-def _checked_identity(
+def checked_identity(
     spec: CommandSpec,
     argv: tuple[str, ...],
     expected: str,
@@ -300,7 +303,7 @@ def _checked_identity(
         raise ProverToolError(msg)
 
 
-def _checked_verifier(spec: CommandSpec, profile: KaniReleaseProfile) -> None:
+def checked_verifier(spec: CommandSpec, profile: KaniReleaseProfile) -> None:
     """Accept only the qualified driver's complete version response."""
     version = run_command(dc.replace(spec, argv=(spec.argv[0], "kani", "--version")))
     if version.exit_code != 0:
@@ -374,7 +377,7 @@ def exec_kani(options: KaniExecOptions, environment: cabc.Mapping[str, str]) -> 
             StageEvent(stage, profile.version),
             _LOGGER,
             partial(
-                _checked_identity,
+                checked_identity,
                 spec,
                 (*chain, str(root / relative), "--version"),
                 profile.rustc_identity,
@@ -384,7 +387,7 @@ def exec_kani(options: KaniExecOptions, environment: cabc.Mapping[str, str]) -> 
     observe_stage(
         StageEvent("verifier_identity", profile.version),
         _LOGGER,
-        partial(_checked_verifier, spec, profile),
+        partial(checked_verifier, spec, profile),
     )
     return observe_stage(
         StageEvent("proof", profile.version, _proof_status),

@@ -203,7 +203,7 @@ def _qualify(
         _observe_stage(
             stage,
             partial(
-                kani_release._checked_identity,
+                kani_release.checked_identity,
                 spec,
                 (*chain, str(root / relative), "--version"),
                 profile.rustc_identity,
@@ -213,7 +213,7 @@ def _qualify(
         )
     _observe_stage(
         "verifier_identity",
-        partial(kani_release._checked_verifier, spec, profile),
+        partial(kani_release.checked_verifier, spec, profile),
         release=profile.version,
     )
     return QualifiedKaniCommand(

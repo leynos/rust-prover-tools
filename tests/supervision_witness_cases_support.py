@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses as dc
-import inspect
 import json
 import os
 import signal
@@ -43,9 +42,7 @@ from rust_prover_tools.supervision.run_environment import (
 )
 from rust_prover_tools.unittests.supervision_doubles import spec
 from tests.supervision_witness_support import (
-    SCENARIO_WATCHDOG_SECONDS,
     is_running,
-    run_bounded,
 )
 
 if typ.TYPE_CHECKING:
@@ -312,7 +309,14 @@ def _case_sinks(tmp_path: Path) -> None:
             ),
             policy=RunPolicyEnvironment(),
         )
-        run_supervised_sync((spec(),), SupervisionConfig(), environment)
+        # This witness proves the sinks, not the watchdog. The default
+        # host-memory floor could stop the child before it prints under host
+        # memory pressure, failing the assertions for an unrelated reason.
+        run_supervised_sync(
+            (spec(),),
+            SupervisionConfig(watchdog_threshold_bytes=None),
+            environment,
+        )
 
     assert "hello from the child" in human_path.read_text(encoding="utf-8")
     records = [
@@ -369,13 +373,3 @@ async def _case_newline(tmp_path: Path) -> None:
     assert forwarded[0].startswith("x")
     assert "truncated" in forwarded[0]
     assert forwarded[-1] == "after"
-
-
-def main(name: str, work: Path) -> None:
-    """Run one registered case under the watchdog, awaiting an async one."""
-    result = _CASES[name](work)
-    if inspect.isawaitable(result):
-        run_bounded(
-            typ.cast("cabc.Coroutine[typ.Any, typ.Any, object]", result),
-            deadline=SCENARIO_WATCHDOG_SECONDS,
-        )

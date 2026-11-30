@@ -389,3 +389,41 @@ def test_truncation_preserves_the_invocation_identity() -> None:
     assert decoded["run_id"] == "r" * 16
     assert decoded["package"] == "alpha"
     assert decoded["harness"] == "h" * 80
+
+
+def test_a_fallback_without_a_run_id_omits_it_and_still_decodes() -> None:
+    """An absent run identifier is not invented as an empty string.
+
+    The reader refuses an empty optional context string, so a fallback that
+    wrote `"run_id": ""` would be a record no reader accepts. The fallback must
+    omit the field entirely and remain a valid truncation record.
+    """
+    payload: dict[str, object] = {
+        "schema": 1,
+        "record": "truncated",
+        "marker": "m" * 1000,
+    }
+
+    line = fit_record(payload, 256)
+
+    (decoded,) = decode_jsonl(line)
+    assert decoded["record"] == "truncated"
+    assert "run_id" not in decoded
+    assert decoded["original_kind"] == "truncated"
+
+
+def test_a_fallback_keeps_a_supplied_run_id() -> None:
+    """Valid supplied context survives the fallback."""
+    payload: dict[str, object] = {
+        "schema": 1,
+        "record": "output",
+        "run_id": "run-1",
+        "marker": "m" * 1000,
+    }
+
+    line = fit_record(payload, 256)
+
+    (decoded,) = decode_jsonl(line)
+    assert decoded["record"] == "truncated"
+    assert decoded["run_id"] == "run-1"
+    assert decoded["original_kind"] == "output"

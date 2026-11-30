@@ -97,10 +97,14 @@ def test_a_description_verdict_does_not_become_a_live_verdict() -> None:
         "VERIFICATION:- SUCCESSFUL",
         'last"',
     ]
-    verdict = next(
+    verdicts = [
         index for index, line in enumerate(log) if line.startswith("VERIFICATION:-")
-    )
-    observer = _observed_log(log[:verdict])
+    ]
+    # The first verdict is the injected description content, which the
+    # observer must reject; the second is genuine. Stopping before the second
+    # is what puts the injected line in the input under test.
+    assert len(verdicts) == 2, f"expected two verdict lines, found {verdicts}"
+    observer = _observed_log(log[: verdicts[1]])
     evidence = _evidence(
         "harnesses::other",
         stop=StopReason.TIMEOUT,

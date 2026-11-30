@@ -148,6 +148,10 @@ prover-tools kani harnesses run --repo-root . --package example-package \
   --installation "$HOME/.kani/kani-0.67.0" --cwd .
 ```
 
+`example-package` in both commands is a placeholder. Replace it with a package
+the target workspace declares: a workspace without that package fails during
+discovery, so neither command can succeed as written.
+
 `kani harnesses list` prints the resolved, package-qualified inventory as
 strict version-1 JSON. `kani harnesses run` executes one exact invocation per
 selected harness in an owned process group, with live human evidence on

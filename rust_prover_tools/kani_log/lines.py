@@ -34,7 +34,13 @@ MAX_BUFFERED_CHARS: typ.Final[int] = 8 * 1024 * 1024
 
 
 class LineSource(typ.Protocol):
-    """A random-access view of log lines that need not all be in memory."""
+    """A random-access view of log lines that need not all be in memory.
+
+    The parser reads through this interface so it never needs the whole log:
+    `at` addresses one line, and `release` says which lines it has finished
+    with. A source that cannot serve an index must raise `KaniLogError` rather
+    than guess, because a guessed line would change a parse's facts.
+    """
 
     def at(self, index: int) -> str | None:
         """Return the line at `index`, or `None` past the end.
@@ -61,22 +67,58 @@ class LineSource(typ.Protocol):
         ...
 
     def release(self, index: int) -> None:
-        """Discard every line before `index`, which the cursor has passed."""
+        """Discard every line before `index`, which the cursor has passed.
+
+        Parameters
+        ----------
+        index : int
+            Zero-based index of the first line the parser may still address.
+            Earlier lines are no longer readable from this source.
+
+        Returns
+        -------
+        None
+            Nothing is returned; a later `at` for a released index is refused.
+        """
         ...
 
 
 class ListLines:
-    """A line source backed by a list the caller already holds."""
+    """A line source backed by a list the caller already holds.
+
+    Nothing is bounded here: the caller has already materialised the lines, so
+    this source adds no limit of its own and retains the whole list until it is
+    discarded. Use `StreamingLines` when the input must stay bounded.
+    """
 
     def __init__(self, lines: cabc.Iterable[str]) -> None:
-        """Store the lines for random access."""
+        """Store the lines for random access.
+
+        Parameters
+        ----------
+        lines : cabc.Iterable[str]
+            Log lines without terminators. They are copied into a list, so a
+            generator argument is consumed once here.
+        """
         self._lines = list(lines)
 
     def at(self, index: int) -> str | None:
         """Return the line at `index`, or `None` past the end.
 
-        The list is wholly retained, so every non-negative index is
-        addressable and no index raises `KaniLogError`.
+        Parameters
+        ----------
+        index : int
+            Zero-based line index.
+
+        Returns
+        -------
+        str | None
+            The line, or `None` when `index` is past the end.
+
+        Notes
+        -----
+        The list is wholly retained, so every non-negative index is addressable
+        and no index raises `KaniLogError`.
         """
         if index >= len(self._lines):
             return None
@@ -84,7 +126,19 @@ class ListLines:
 
     @staticmethod
     def release(index: int) -> None:
-        """Retain the list; nothing is discarded."""
+        """Retain the list; nothing is discarded.
+
+        Parameters
+        ----------
+        index : int
+            Zero-based index of the first line the parser may still address.
+            It is accepted for interface parity and ignored.
+
+        Returns
+        -------
+        None
+            Nothing is returned; every line stays readable.
+        """
         del index
 
 
@@ -94,6 +148,14 @@ class StreamingLines:
     The shared parser needs a small lookahead, never the whole log. This source
     pulls lines on demand, keeps only the window the cursor can still address,
     and drops each line once the parser has consumed it.
+
+    Three limits bound what this source retains, all expressed in characters
+    except where noted. They are independent of the parser's cumulative
+    `max_retained_bytes` budget, which is measured in UTF-8 bytes of the whole
+    input a parse reads; these bound what is held at one instant. A log can
+    pass the cumulative budget and still be refused here, and the reverse: a
+    single lookahead window of long lines is refused even though the whole log
+    would fit the cumulative budget.
     """
 
     def __init__(
@@ -104,7 +166,25 @@ class StreamingLines:
         max_line_chars: int = MAX_LINE_CHARS,
         max_buffered_chars: int = MAX_BUFFERED_CHARS,
     ) -> None:
-        """Wrap `lines` without reading more than one line ahead of the cursor."""
+        """Wrap `lines` without reading more than one line ahead of the cursor.
+
+        Parameters
+        ----------
+        lines : cabc.Iterable[str]
+            Log lines without terminators, pulled on demand.
+        max_window : int
+            Largest lookahead this source retains, in lines. An index further
+            than this many lines past the released base is refused rather than
+            pulled, which is what bounds a description spanning a long run of
+            blank lines.
+        max_line_chars : int
+            Largest single line this source retains, in characters. The window
+            bounds how many lines are held; this bounds how large one may be.
+        max_buffered_chars : int
+            Largest total the retained window may hold, in characters. It
+            bounds the product of the other two, so many long lines in
+            lookahead cannot size the caller's memory.
+        """
         self._lines = iter(lines)
         self._buffer: collections.deque[str] = collections.deque()
         self._base = 0
@@ -116,6 +196,11 @@ class StreamingLines:
 
     def at(self, index: int) -> str | None:
         """Return the line at `index`, pulling from the iterator as needed.
+
+        Parameters
+        ----------
+        index : int
+            Zero-based line index, relative to the pull order.
 
         Returns
         -------
@@ -177,11 +262,29 @@ class StreamingLines:
 
     @property
     def buffered(self) -> int:
-        """The number of lines the window currently holds."""
+        """The number of lines the window currently holds.
+
+        Returns
+        -------
+        int
+            Retained line count, never more than `max_window`.
+        """
         return len(self._buffer)
 
     def release(self, index: int) -> None:
-        """Drop every line before `index`."""
+        """Drop every line before `index`.
+
+        Parameters
+        ----------
+        index : int
+            Zero-based index of the first line the parser may still address.
+            Releasing past the buffered window stops at the last held line.
+
+        Returns
+        -------
+        None
+            Nothing is returned; the released lines are no longer readable.
+        """
         while self._base < index and self._buffer:
             self._buffered_chars -= len(self._buffer.popleft())
             self._base += 1

@@ -165,6 +165,13 @@ async def _case_sigterm_reap(tmp_path: Path) -> None:
             "its own deadline"
         )
         await settle
+        # The absence is checked here, before the fallback cleanup below can
+        # reap anything: cleanup that ran first would make a premature
+        # settlement pass. The independent timer still bounds how long
+        # settlement took.
+        pid = int(pid_file.read_text(encoding="utf-8"))
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
     finally:
         timer.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -173,9 +180,6 @@ async def _case_sigterm_reap(tmp_path: Path) -> None:
         # escalation, but it still reaps a child left by a regression.
         with contextlib.suppress(OSError, asyncio.CancelledError):
             await settle_within(handle, deadline=0.5)
-    pid = int(pid_file.read_text(encoding="utf-8"))
-    with pytest.raises(ProcessLookupError):
-        os.kill(pid, 0)
 
 
 def _start_stubborn_child(tmp_path: Path) -> subprocess.Popen[bytes]:

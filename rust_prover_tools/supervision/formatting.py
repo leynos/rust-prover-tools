@@ -160,12 +160,19 @@ def fit_record(payload: dict[str, object], limit: int) -> str:
         "record": "truncated",
         "marker": TRUNCATION_MARKER,
     }
+    kind = payload.get("record")
+    run_id = payload.get("run_id")
+    # Only context the input actually supplied is copied. An absent `run_id`
+    # must stay absent: the reader refuses an empty optional context string,
+    # so writing `""` would make the fallback a record no reader accepts.
+    supplied: dict[str, str] = {}
+    if isinstance(kind, str) and kind:
+        supplied["original_kind"] = kind
+    if isinstance(run_id, str) and run_id:
+        supplied["run_id"] = run_id
     attempts = (
-        {
-            "original_kind": str(payload.get("record", "")),
-            "run_id": str(payload.get("run_id", "")),
-        },
-        {"original_kind": str(payload.get("record", ""))},
+        dict(supplied),
+        {key: value for key, value in supplied.items() if key == "original_kind"},
         {},
     )
     for context in attempts:

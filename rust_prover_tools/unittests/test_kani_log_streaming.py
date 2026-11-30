@@ -9,6 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from rust_prover_tools.kani_log import (
+    KaniLog,
     KaniLogError,
     parse_kani_log,
     parse_kani_log_lines,
@@ -19,22 +20,68 @@ _CORPUS = (
     Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "kani_logs" / "0.67.0"
 )
 
+#: Facts each corpus log must yield, independent of either entrypoint.
+#: `None` means the log is refused; the string then names the exact reason the
+#: refusal must carry. These are stated here rather than read back from a parse
+#: so a change shared by both entrypoints cannot pass unnoticed.
+_EXPECTED: dict[str, tuple[tuple[str, str | None], ...] | str] = {
+    "counterexample": (("harnesses::counterexample", "FAILED"),),
+    "default_unwind": (
+        ("harnesses::seeded_wrapping_mutant", "FAILED"),
+        ("harnesses::verified", "SUCCESSFUL"),
+    ),
+    "expected_panic": (("harnesses::expected_panic", "SUCCESSFUL"),),
+    "fail_fast": (("harnesses::seeded_wrapping_mutant", "FAILED"),),
+    "in_place": (("verification::target_facts", "SUCCESSFUL"),),
+    "insufficient_unwind": (("harnesses::insufficient_unwind", "FAILED"),),
+    "list": (),
+    "multiplication_timeout": (("harnesses::multiplication_timeout", "FAILED"),),
+    "seeded_wrapping_mutant": (("harnesses::seeded_wrapping_mutant", "FAILED"),),
+    "selected_harness": (("harnesses::verified", "SUCCESSFUL"),),
+    "truncated": (
+        "the log is truncated inside the block for 'harnesses::multiplication_timeout'"
+    ),
+    "unsatisfied_cover": (("harnesses::unsatisfied_cover", "SUCCESSFUL"),),
+    "unsupported": (("harnesses::unsupported", "FAILED"),),
+    "vacuous_assumption": (("harnesses::vacuous_assumption", "SUCCESSFUL"),),
+    "verified": (("harnesses::verified", "SUCCESSFUL"),),
+}
+
+
+def _facts(log: KaniLog) -> tuple[tuple[str, str | None], ...]:
+    """Return each block's name and verdict, in report order."""
+    return tuple((block.name, block.verdict) for block in log.blocks)
+
+
+def test_every_corpus_log_has_an_independent_expectation() -> None:
+    """A new corpus log must be given its own expected facts or refusal."""
+    assert {path.stem for path in _CORPUS.glob("*.log")} == set(_EXPECTED)
+
 
 def test_streaming_parse_matches_the_batch_parse() -> None:
-    """Every corpus log yields the same facts or the same refusal."""
+    """Every corpus log yields the same facts or the same refusal.
+
+    The API-parity check alone cannot catch a parser change that moves both
+    entrypoints together, so each case is also held to the facts and refusal
+    reasons stated above.
+    """
     for path in sorted(_CORPUS.glob("*.log")):
+        expected = _EXPECTED[path.stem]
         text = path.read_text(encoding="utf-8")
         lines = [line.removesuffix("\r") for line in text.split("\n")]
-        try:
-            batch = parse_kani_log(text)
-        except KaniLogError as error:
-            batch_refusal = str(error)
-        else:
-            assert parse_kani_log_lines(iter(lines)) == batch
+        if isinstance(expected, str):
+            with pytest.raises(KaniLogError) as batch:
+                parse_kani_log(text)
+            with pytest.raises(KaniLogError) as streamed:
+                parse_kani_log_lines(iter(lines))
+            assert batch.value.reason == expected, path.name
+            assert streamed.value.reason == expected, path.name
             continue
-        with pytest.raises(KaniLogError) as streamed:
-            parse_kani_log_lines(iter(lines))
-        assert str(streamed.value) == batch_refusal
+        batch = parse_kani_log(text)
+        assert _facts(batch) == expected, path.name
+        streamed = parse_kani_log_lines(iter(lines))
+        assert streamed == batch
+        assert _facts(streamed) == expected, path.name
 
 
 def test_the_window_stays_small_while_parsing() -> None:

@@ -58,7 +58,7 @@ prover-tools kani harnesses run --repo-root . \
   --package your-package
 ```
 
-`your-package` is a placeholder: substitute a package that exists in your
+`your-package` is a placeholder: substitute a package that exists in the
 workspace. Discovery refuses a package the workspace does not declare.
 
 The snapshot route accepts only a snapshot that reports Kani 0.67.0, because
@@ -657,10 +657,14 @@ child even when a supervisor stop follows, and that a settlement which ignores
 cancellation cannot outlive the deadline. Two further cases prove the parent's
 own cleanup: a child left running by a hung witness is stopped and its process
 entry disappears, and a SIGTERM-ignoring child is joined before the case
-returns. Each case records the process group its child leads; the parent kills
-that group on a timeout or a non-zero exit, and a zombie that outlives the
-deadline is reported as a reaping defect, so the host must provide an init or
-subreaper that reaps orphans. The live 0.67.0 fixture test is opt-in through
+returns. Every case that publishes a group records the process group its child
+leads, and the parent kills that group on a timeout or a non-zero exit. The
+`setup_failure` case is the deliberate exception: it starts its child and then
+fails before publishing any group record, so its cleanup cannot rely on one.
+For that case the only usable handle is the parent's own record of the runner's
+session, made before any case starts. A zombie that outlives the deadline is
+reported as a reaping defect, so the host must provide an init or subreaper
+that reaps orphans. The live 0.67.0 fixture test is opt-in through
 `RPT_LIVE_KANI=1`.
 
 ## Grammar qualification and qualify-once

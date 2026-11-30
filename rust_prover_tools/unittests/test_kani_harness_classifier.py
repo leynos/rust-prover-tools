@@ -224,6 +224,51 @@ def test_a_stopped_harness_reports_the_verdict_its_log_states() -> None:
     assert classification.proof_verdict is ProofVerdict.PASSED
 
 
+def test_a_stopped_attempt_reports_every_identity_its_log_established() -> None:
+    """A stop keeps its status but not a narrower observed set.
+
+    A retained log can establish more than the live scanner confirmed, for
+    example when a multiline description hides a later selection from the
+    scanner. The parse replaces the identities before the stop is classified,
+    so the timeout still reports every harness the log shows.
+    """
+    from pathlib import Path
+
+    from rust_prover_tools.kani_log import parse_kani_log_lines
+    from rust_prover_tools.supervision.kani import KaniObservation
+    from rust_prover_tools.unittests.kani_harness_classifier_support import (
+        _live_facts,
+    )
+
+    corpus = (
+        Path(__file__).resolve().parents[2]
+        / "tests"
+        / "fixtures"
+        / "kani_logs"
+        / "0.67.0"
+        / "default_unwind.log"
+    )
+    log = parse_kani_log_lines(iter(corpus.read_text(encoding="utf-8").splitlines()))
+    assert len(log.blocks) == 2
+    observation = KaniObservation(
+        facts=_live_facts(selections=("harnesses::seeded_wrapping_mutant",)),
+        log=log,
+    )
+    evidence = _evidence(
+        "harnesses::seeded_wrapping_mutant",
+        stop=StopReason.TIMEOUT,
+        exit_code=None,
+        detail="timed out",
+    )
+
+    classification = KaniAdapter().classify(evidence, observation)
+
+    assert classification.status is ExecutionStatus.TIMED_OUT
+    assert classification.observed == tuple(
+        f"alpha::{block.name}" for block in log.blocks
+    )
+
+
 def test_a_nonzero_exit_with_no_output_is_not_a_selection_diagnosis() -> None:
     """A child that never printed says nothing about which harness matched."""
     adapter = KaniAdapter(version="0.67.0")

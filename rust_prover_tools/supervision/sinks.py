@@ -77,13 +77,12 @@ def jsonl_next_offset(path: Path) -> int:
 
     This is a query: it neither creates the destination nor writes to it. A
     file without a final newline would make the next record share its last
-    line, so the returned offset includes the boundary byte a repair will
-    insert.
+    line, so the returned offset includes the byte a repair will insert.
 
     Parameters
     ----------
     path : Path
-        Existing JSONL destination, or a path that does not yet exist.
+        Existing destination, or a path that does not yet exist.
 
     Returns
     -------
@@ -110,13 +109,13 @@ def jsonl_next_offset(path: Path) -> int:
 def repair_jsonl_boundary(path: Path) -> int:
     """Ensure the destination ends at a line boundary and return the offset.
 
-    This is the explicit write the query above never performs. A destination
-    that already ends at a boundary is left untouched.
+    This is the explicit write the query above never performs; a destination
+    already at a boundary is left untouched.
 
     Parameters
     ----------
     path : Path
-        JSONL destination to repair.
+        Destination to repair.
 
     Returns
     -------
@@ -142,7 +141,7 @@ class JsonlSink:
     Attributes
     ----------
     path : Path | None
-        Destination path, when the sink owns a file.
+        Destination, when the sink owns a file.
     """
 
     def __init__(
@@ -191,9 +190,9 @@ class JsonlSink:
 
         Notes
         -----
-        The stream must be UTF-8 and must not translate newlines. Files opened
-        by this package use ``encoding="utf-8", newline=""``; a caller that
-        supplies another stream is responsible for the same contract.
+        The stream must be UTF-8 and must not translate newlines. Files this
+        package opens use ``encoding="utf-8", newline=""``; a caller supplying
+        another stream is responsible for the same contract.
         """
         payload = {
             "schema": JSONL_SCHEMA_VERSION,
@@ -205,7 +204,12 @@ class JsonlSink:
         try:
             self._handle.write(line + "\n")
             self._handle.flush()
-        except (OSError, ValueError):  # fmt: skip
+        except BaseException:
+            # Any failure here follows a write the handle may have partly
+            # taken, leaving the offset uncertain. Marking the sink failed stops
+            # the next record joining partial bytes on the same line; the
+            # original failure is re-raised. `fit_record` is outside the guard
+            # because it writes nothing.
             self._failed = True
             raise
         # The handle contract is UTF-8 without newline translation, so the
@@ -336,11 +340,10 @@ class Diagnostics:
         """Write `record` to every sink and return its JSONL reference.
 
         Each sink is attempted independently: one destination's failure must
-        not stop evidence reaching the other, which is the durable copy when
-        the human log is the one that broke. Failures are collected in sink
-        order, so the first of them is the destination evidence the journal
-        reports. Only ordinary failures are caught; cancellation and other
-        `BaseException` control flow still unwinds at once.
+        not stop evidence reaching the other, which is the durable copy when the
+        human log is the one that broke. Failures are collected in sink order,
+        so the first is the destination evidence the journal reports. Only
+        ordinary failures are caught; `BaseException` control flow unwinds.
         """
         from rust_prover_tools.supervision.results import DiagnosticRef
 
@@ -365,8 +368,8 @@ class Diagnostics:
     def flush(self) -> None:
         """Flush both sinks, retaining the first destination failure.
 
-        As with `emit`, a failure on one destination does not skip the other,
-        and the failures are handled exactly as `emit` handles them.
+        As with `emit`, one destination's failure does not skip the other, and
+        the failures are handled exactly as `emit` handles them.
         """
         sinks = (self.jsonl, self.human)
         if isinstance(self.jsonl, JsonlSink) and self.jsonl.failed:
@@ -384,11 +387,9 @@ class Diagnostics:
 
         A storage failure is delivery evidence the journal reports, so it is
         retained rather than raised: the run's status is what the caller needs.
-        Any other ordinary failure was already fatal to the caller before the
-        remaining sinks were attempted, so it stays fatal, now that they have
-        been. The first failure of any kind is the retained evidence; the
-        first non-storage failure is the one raised, whatever order they
-        arrived in.
+        Any other ordinary failure was already fatal before the remaining sinks
+        were attempted, so it stays fatal. The first failure of any kind is the
+        retained evidence; the first non-storage one is raised.
         """
         if not errors:
             return

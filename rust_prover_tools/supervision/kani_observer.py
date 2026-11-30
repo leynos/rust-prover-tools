@@ -252,11 +252,22 @@ class KaniObserver:
         )
 
     def _parse_spool(self) -> KaniLog:
-        """Parse the spooled log one line at a time, without releasing it."""
+        """Parse the spooled log one line at a time, without releasing it.
+
+        The parser's cumulative budget is this observer's own log budget. The
+        spool already refused to retain more than that, so a log that fits was
+        accepted on the way in; letting the parser apply its smaller default
+        would refuse a run the configuration allowed and call it malformed
+        output. The parser's structural limits, such as its lookahead window,
+        are left at their defaults.
+        """
         if self._spool is None:
             msg = "the log does not begin with a Kani banner"
             raise KaniLogError(msg)
-        return parse_kani_log_lines(self._spool.lines())
+        return parse_kani_log_lines(
+            self._spool.lines(),
+            max_retained_bytes=self.max_log_bytes,
+        )
 
     def close(self) -> None:
         """Release the spool, tolerating a repeated or never-opened call.

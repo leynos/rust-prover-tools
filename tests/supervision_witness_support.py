@@ -27,6 +27,7 @@ __all__ = (
     "WITNESS_DEADLINE_SECONDS",
     "is_running",
     "run_bounded",
+    "run_bounded_call",
     "settle_within",
 )
 
@@ -103,6 +104,21 @@ async def _finished(task: asyncio.Task[object], deadline: float) -> bool:
     return task.done()
 
 
+def _watchdog(deadline: float) -> threading.Timer:
+    """Start the process-exiting deadline timer the bounded runners share."""
+    expired = threading.Event()
+
+    def expire() -> None:
+        """Exit the process once the deadline has passed."""
+        expired.set()
+        os._exit(2)
+
+    watchdog = threading.Timer(deadline, expire)
+    watchdog.daemon = True
+    watchdog.start()
+    return watchdog
+
+
 def run_bounded[T](
     scenario: cabc.Coroutine[typ.Any, typ.Any, T],
     *,
@@ -117,18 +133,29 @@ def run_bounded[T](
     in a subprocess when the scenario is expected to fail; never in the test
     process itself.
     """
-    expired = threading.Event()
-
-    def expire() -> None:
-        """Exit the process once the deadline has passed."""
-        expired.set()
-        os._exit(2)
-
-    watchdog = threading.Timer(deadline, expire)
-    watchdog.daemon = True
-    watchdog.start()
+    watchdog = _watchdog(deadline)
     try:
         return asyncio.run(scenario)
+    finally:
+        watchdog.cancel()
+        watchdog.join()
+
+
+def run_bounded_call[T](
+    scenario: cabc.Callable[[], T],
+    *,
+    deadline: float = SETTLE_SECONDS,
+) -> T:
+    """Run a synchronous scenario under the same process-exiting deadline.
+
+    A synchronous case cannot be dispatched from inside a coroutine: it calls
+    `run_supervised_sync`, which refuses to drive an event loop it did not
+    create. The watchdog thread therefore starts before the call, so a stall
+    still ends the process at the deadline instead of hanging the suite.
+    """
+    watchdog = _watchdog(deadline)
+    try:
+        return scenario()
     finally:
         watchdog.cancel()
         watchdog.join()

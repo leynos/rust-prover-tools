@@ -144,9 +144,22 @@ def _bounded_lines(
     terminator, including lines the parser later discards. The line that would
     take the total past the budget is refused before it is yielded, so a
     caller never receives a log larger than stated.
+
+    A character can encode to at most four UTF-8 bytes, so a line whose
+    character count already exceeds the remaining budget cannot fit whatever it
+    contains. That line is refused before it is encoded, so an oversized line a
+    caller supplied is never duplicated as a second byte string just to be
+    rejected. Lines that pass that cheap bound are measured exactly, which
+    keeps the accounting, including the newline allowance, correct for
+    multibyte text.
     """
     total = 0
     for line in lines:
+        remaining = max_retained_bytes - total
+        if len(line) > remaining:
+            # One character needs at least one byte, so this line cannot fit.
+            msg = f"the log exceeds the retained budget of {max_retained_bytes} bytes"
+            raise KaniLogError(msg)
         try:
             encoded = len(line.encode("utf-8")) + 1
         except UnicodeEncodeError as error:

@@ -33,7 +33,7 @@ if typ.TYPE_CHECKING:
 
     from cuprum import SafeCmd
 
-    from rust_prover_tools.supervision.launcher import LaunchCommand
+    from rust_prover_tools.supervision.launch_command import LaunchCommand
 
 __all__ = (
     "DRAIN_GRACE_SECONDS",
@@ -161,7 +161,21 @@ class PipeDrain:
 
 
 async def settle_drains(drains: cabc.Sequence[PipeDrain]) -> None:
-    """Wait briefly for every pipe to reach EOF, then close what remains."""
+    """Wait briefly for every pipe to reach EOF, then close what remains.
+
+    Parameters
+    ----------
+    drains : cabc.Sequence[PipeDrain]
+        Drains owned by one launched child. Each is closed by this call,
+        including one that is closed already: closing twice is a no-op.
+
+    Returns
+    -------
+    None
+        Every drain is closed on return, including when this coroutine is
+        cancelled during the wait: the close runs from a `finally`, so no
+        borrowed descriptor is left registered with the loop.
+    """
     waiters = [asyncio.create_task(drain.finished.wait()) for drain in drains]
     try:
         await asyncio.wait(waiters, timeout=DRAIN_GRACE_SECONDS)
@@ -173,7 +187,29 @@ async def settle_drains(drains: cabc.Sequence[PipeDrain]) -> None:
 
 
 def command_for(command: LaunchCommand) -> tuple[SafeCmd, ExecutionContext]:
-    """Build the Cuprum command and context for one composed invocation."""
+    """Build the Cuprum command and context for one composed invocation.
+
+    Parameters
+    ----------
+    command : LaunchCommand
+        Composed invocation. `command.argv` must not be empty: the first entry
+        names the program, and Cuprum admits programs by name, so an empty
+        vector has no program to admit. `command.env` selects the environment
+        mode: `None` inherits the parent's environment, while a value replaces
+        or overlays it according to `command.env.replace`.
+
+    Returns
+    -------
+    tuple[SafeCmd, ExecutionContext]
+        The dynamically admitted command and the context that runs it in the
+        child's own process group, from `command.cwd`, with the selected
+        environment mode.
+
+    Raises
+    ------
+    IndexError
+        Raised when `command.argv` is empty.
+    """
     program = Program(command.argv[0])
     project = ProjectSettings(
         name=PROJECT_NAME,

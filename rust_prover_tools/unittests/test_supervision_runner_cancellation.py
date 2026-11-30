@@ -43,6 +43,7 @@ if typ.TYPE_CHECKING:
     from rust_prover_tools.supervision import (
         LaunchCommand,
     )
+    from rust_prover_tools.supervision.protocols import HarnessAdapter
 
 
 class _FixedPid:
@@ -315,11 +316,67 @@ async def test_a_cancelled_waiter_does_not_hide_a_monitor_failure() -> None:
 
 
 @_async_test
+async def test_a_classification_failure_survives_a_close_failure() -> None:
+    """A failure raised outside `_drive` still outranks observer cleanup.
+
+    `run` used to record a failure only from the inner `_drive` call, so a
+    `classify` failure left `failure` at `None` and a later `close` failure
+    replaced it. The escaping exception must be what the caller sees, with the
+    close failure attached as a note.
+    """
+
+    class _ClosingObserver:
+        """An observer whose close fails after classification has failed."""
+
+        last_progress = None
+
+        def observe(self, line: object) -> None:
+            """Discard the line; this test is about cleanup precedence."""
+
+        def finish(self) -> object:
+            """Return nothing; classification fails before it is read."""
+            return None
+
+        def close(self) -> None:
+            """Fail as a spool released under a fault could."""
+            msg = "the spool could not be closed"
+            raise OSError(msg)
+
+    class _FailingClassify:
+        """An adapter whose classification fails on the normal path."""
+
+        def observer(self, spec: HarnessSpec) -> _ClosingObserver:
+            """Return the closing observer."""
+            del spec
+            return _ClosingObserver()
+
+        def classify(self, evidence: object, observation: object) -> object:
+            """Fail as a parser defect would."""
+            del evidence, observation
+            msg = "the classification failed"
+            raise ValueError(msg)
+
+    environment = _environment(
+        ScriptedLauncher(script=Script(exit_code=0)),
+        VirtualClock(),
+        adapter=typ.cast("HarnessAdapter", _FailingClassify()),
+    )
+
+    with pytest.raises(ValueError, match="the classification failed") as caught:
+        await run_supervised((spec(),), _config(), environment)
+
+    notes = getattr(caught.value, "__notes__", [])
+    assert any("could not be closed" in note for note in notes), (
+        "the close failure was not attached to the original failure"
+    )
+
+
+@_async_test
 async def test_a_cancellation_during_the_monitor_join_is_re_raised() -> None:
     """A cancel swallowed while joining the monitor still stops the run."""
     from unittest import mock
 
-    from rust_prover_tools.supervision import attempt as attempt_module
+    from rust_prover_tools.supervision import attempt_cleanup
 
     sleeping = asyncio.Event()
     joining = asyncio.Event()
@@ -347,7 +404,9 @@ async def test_a_cancellation_during_the_monitor_join_is_re_raised() -> None:
         sleeper=_StubbornSleeper(),
         statuses={spec().qualified: ExecutionStatus.INTERRUPTED},
     )
-    real_join = attempt_module.join_reporting_cancellation
+    # The supervisor's joins live in `attempt_cleanup`, so that is the module
+    # whose join is observed here.
+    real_join = attempt_cleanup.join_reporting_cancellation
 
     async def recording_join(task: asyncio.Task[object]) -> bool:
         """Report reaching the supervisor's join, then join for real."""
@@ -355,7 +414,7 @@ async def test_a_cancellation_during_the_monitor_join_is_re_raised() -> None:
         return await real_join(task)
 
     with mock.patch.object(
-        attempt_module, "join_reporting_cancellation", recording_join
+        attempt_cleanup, "join_reporting_cancellation", recording_join
     ):
         task = asyncio.create_task(
             run_supervised((spec(),), _config(timeout_seconds=600.0), environment)

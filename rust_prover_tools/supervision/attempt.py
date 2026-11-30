@@ -10,8 +10,9 @@ Output is observed, not captured. Each line is timestamped, bounded, forwarded
 to the evidence sinks, kept as the attempt's last output, and offered to the
 adapter's progress reader. Nothing retains the log.
 
-The attempt never decides what its result *means*; it returns the termination
-and resource evidence, and the adapter classifies it.
+The attempt never decides what its result *means*: it returns the termination
+and resource evidence, and the adapter classifies it. `attempt_cleanup` holds
+the join and settlement decisions.
 """
 
 from __future__ import annotations
@@ -24,21 +25,24 @@ from rust_prover_tools.supervision.attempt_cgroup import (
     finish_cgroup,
     start_cgroup,
 )
+from rust_prover_tools.supervision.attempt_cleanup import (
+    DriveOutcome,
+    DriveTasks,
+    await_waiter,
+    join_after_wait,
+    settled_after_cancellation,
+)
 from rust_prover_tools.supervision.attempt_evidence import (
     AttemptEvidence,
     AttemptSettlement,
 )
 from rust_prover_tools.supervision.attempt_monitor import AttemptMonitor
 from rust_prover_tools.supervision.attempt_state import (
-    cancellation_pending,
     elapsed_since,
-    join_reporting_cancellation,
     raise_after_cleanup,
     release_observer,
     resolved_reason,
-    settle_retaining_error,
     stopped_result,
-    waiter_failed,
 )
 from rust_prover_tools.supervision.clock import TaskCancellations
 from rust_prover_tools.supervision.events import output_record
@@ -91,9 +95,8 @@ class AttemptSupervisor:
     clock : Clock
         Time source.
     launcher : HarnessLauncher
-        Process boundary. Any object with ``start`` returning a
-        `RunningHarness` shape works, including the production Cuprum launcher
-        and a scripted double.
+        Process boundary. Any ``start`` returning a `RunningHarness` shape
+        works, including the production Cuprum launcher and a scripted double.
     probe : ResourceProbe
         Resource sampler.
     cgroup : CgroupReader
@@ -146,10 +149,9 @@ class AttemptSupervisor:
         The attempt owns the child until it has settled. A monitor failure, a
         stop, or a cancellation of this coroutine all leave through the same
         cleanup: stop and join the owned child before reporting or re-raising,
-        releasing the observer whatever ended the attempt.
+        releasing the observer whatever ended it.
         """
-        started_at = self.clock.now()
-        started_monotonic = self.clock.monotonic()
+        started_at, started_monotonic = self.clock.now(), self.clock.monotonic()
         # Output arrival uses the monitor's clock origin, not the launcher's.
         self._started_monotonic = started_monotonic
         self._observer = self.adapter.observer(self.spec)
@@ -184,14 +186,24 @@ class AttemptSupervisor:
             evidence = self._evidence(
                 result, started_at, started_monotonic, cgroup_start
             )
-            # Keep the completed pair before the observer is released: a
-            # cleanup failure must not erase evidence the attempt produced.
-            self._completed = (evidence, self._classify(evidence))
+            # Classification stays inside the guarded body: its own failure is
+            # one of the exceptions `failure` must name before the observer is
+            # released. The pair is kept before release for the same reason.
+            classified = self._classify(evidence)
+        except BaseException as error:
+            # `failure` names the exception actually escaping `run`, so closing
+            # the observer cannot replace it: a raise from the launcher start,
+            # from the evidence, or from classification is captured here too,
+            # not only one from `_drive`. Normal completion leaves it `None`, so
+            # a close failure on a successful attempt still raises.
+            failure = error
+            raise
+        else:
+            self._completed = (evidence, classified)
             return self._completed
         finally:
             # `classify` no longer owns the spool, so the boundary that opened
-            # the observer releases it. `failure` is the exception escaping
-            # `run`, if any, so cleanup never has to infer it.
+            # the observer releases it; `failure` is what escapes `run`.
             release_observer(self._observer, failure)
 
     def _classify(self, evidence: AttemptEvidence) -> HarnessClassification:
@@ -221,8 +233,8 @@ class AttemptSupervisor:
         """The attempt's evidence and classification, however it ended.
 
         A completed pair is recorded before the observer is released, so a
-        cleanup failure cannot erase it; an interrupted pair is recorded
-        before the original failure is re-raised.
+        cleanup failure cannot erase it; an interrupted pair is recorded before
+        the original failure is re-raised.
 
         Returns
         -------
@@ -238,79 +250,74 @@ class AttemptSupervisor:
         """The evidence of an attempt a cancellation stopped, when one exists."""
         return self._interrupted
 
-    async def _drive(  # ruff: ignore[complex-structure] - the waiter guard is one branch
+    async def _drive(
         self,
         running: RunningHarnessHandle,
         started_at: dt.datetime,
         started_monotonic: float,
     ) -> LaunchResult:
-        """Drive the monitor and join the child before returning or raising."""
-        waiter = asyncio.get_running_loop().create_task(running.wait())
-        monitor = asyncio.get_running_loop().create_task(
-            self._monitor(running, started_at, started_monotonic)
+        """Drive the monitor and join the child before returning or raising.
+
+        The wait-and-raise sequence lives here; the teardown that must run
+        whatever ended the wait lives in `attempt_cleanup`.
+        """
+        loop = asyncio.get_running_loop()
+        tasks = DriveTasks(
+            waiter=loop.create_task(running.wait()),
+            monitor=loop.create_task(
+                self._monitor(running, started_at, started_monotonic)
+            ),
         )
-        failure: BaseException | None = None
-        waiter_error: BaseException | None = None
-        result: LaunchResult | None = None
-        cancelled = False
-        baseline = self.cancellations.cancelling()
-        settlement_error: BaseException | None = None
+        outcome = DriveOutcome(baseline=self.cancellations.cancelling())
+        joined: LaunchResult | None = None
         try:
             try:
                 await asyncio.wait(
-                    {waiter, monitor}, return_when=asyncio.FIRST_COMPLETED
+                    {tasks.waiter, tasks.monitor}, return_when=asyncio.FIRST_COMPLETED
                 )
             except asyncio.CancelledError:
-                # Cancelling this task ends the initial wait as a settled
-                # child would; still inspect the monitor for a saved fault.
-                cancelled = True
-            if monitor.done():
+                # This ends the initial wait as a settled child would; the
+                # monitor is still inspected for a saved fault.
+                outcome.cancelled = True
+            if tasks.monitor.done():
                 # The monitor owns every stop decision, so once it has failed
-                # nothing else will stop the child. Stop it here, then join it
-                # below before the failure is surfaced.
-                failure = monitor.exception()
-                if failure is not None:
+                # nothing else stops the child: stop it here, then join it in
+                # cleanup before the failure is surfaced.
+                outcome.failure = tasks.monitor.exception()
+                if outcome.failure is not None:
                     self._request_stop(running, "the supervisor monitor failed")
-            if not cancelled:
-                try:
-                    result = await waiter
-                except asyncio.CancelledError:
-                    # A cancelled waiter is still this attempt's interruption.
-                    cancelled = True
-                except BaseException as error:  # ruff: ignore[blind-except] - retained
-                    # The failure is raised after cleanup, not swallowed.
-                    waiter_error = error
+            if not outcome.cancelled:
+                outcome.result = await await_waiter(tasks.waiter, outcome)
         finally:
-            monitor.cancel()
-            # Failures are re-raised after settlement, never from a join, so
-            # cleanup cannot lose the child's evidence; cancellations are kept.
-            cancelled = await join_reporting_cancellation(monitor) or cancelled
-            # A fault landing during cleanup is still reported as primary.
-            if failure is None and waiter_failed(monitor):
-                failure = monitor.exception()
-                self._request_stop(running, "the supervisor monitor failed")
-            # A launcher that raised stopped the child from inside because
-            # its callback failed; record that as the supervisor's own stop.
-            if waiter_failed(waiter):
-                self._request_stop(running, "the supervisor stopped the run")
-            if not running.done and running.stop_reason is None:
-                self._request_stop(running, "the supervisor stopped the run")
-            joined, settlement_error = await settle_retaining_error(running)
-            self._settled = joined
-            waiter.cancel()
-            cancelled = await join_reporting_cancellation(waiter) or cancelled
-        raise_after_cleanup(failure, settlement_error, waiter_error)
-        pending = cancellation_pending(
-            recorded=cancelled,
-            baseline=baseline,
-            current_count=self.cancellations.cancelling(),
+            joined = await self._join_after_wait(running, tasks, outcome)
+        raise_after_cleanup(
+            outcome.failure, outcome.settlement_error, outcome.waiter_error
         )
-        if pending:
-            # The caller stopped the attempt, so it is interrupted even when
-            # the child happened to settle first.
-            self._request_stop(running, "the supervisor stopped the run")
-            raise asyncio.CancelledError
-        return joined if result is None else result
+        return self._settled_after_cancellation(running, outcome, joined)
+
+    async def _join_after_wait(
+        self, running: RunningHarnessHandle, tasks: DriveTasks, outcome: DriveOutcome
+    ) -> LaunchResult:
+        """Join the monitor and the child, then record the settlement."""
+        joined = await join_after_wait(
+            running,
+            tasks,
+            outcome,
+            request_stop=lambda detail: self._request_stop(running, detail),
+        )
+        self._settled = joined
+        return joined
+
+    def _settled_after_cancellation(
+        self, running: RunningHarnessHandle, outcome: DriveOutcome, joined: LaunchResult
+    ) -> LaunchResult:
+        """Return the settled result, or raise when the caller cancelled."""
+        return settled_after_cancellation(
+            outcome,
+            joined,
+            request_stop=lambda detail: self._request_stop(running, detail),
+            cancelling=self.cancellations.cancelling,
+        )
 
     def _on_line(self, line: object) -> None:
         """Forward one decoded line to the sinks and remember it."""

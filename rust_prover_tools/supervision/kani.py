@@ -146,21 +146,31 @@ class KaniAdapter:
             reported as an `ERROR` classification with its reason.
         """
         observed = _observed_with_verdict(evidence, observation)
+        # A stop outranks the status but must not hide the identities a
+        # retained log established, so the parse replaces them before any
+        # status is returned: a timed-out attempt still reports every harness
+        # its log shows. Only the identities move; the verdict keeps whatever
+        # attribution already decided, because a stopped attempt may still
+        # report the verdict its own block stated. Without a parsed log the
+        # live confirmed records are all there is, and they stay as read.
+        log = observation.log
+        if log is not None:
+            observed = dc.replace(
+                observed,
+                identities=_parsed_identities(evidence, log),
+            )
         stopped = _stop_status(evidence, observed)
         if stopped is not None:
             return stopped
         refused = _refusal_status(evidence, observation, observed, self.version)
         if refused is not None:
             return refused
-        log = observation.log
         if log is not None:
             # The parse is authoritative for selection and verdicts, so a
             # live verdict cannot survive a different parsed outcome.
             observed = dc.replace(
                 observed,
-                identities=tuple(
-                    f"{evidence.spec.package}::{block.name}" for block in log.blocks
-                ),
+                identities=_parsed_identities(evidence, log),
                 verdict=ProofVerdict.UNKNOWN,
             )
         if log is None and observation.facts_truncated:
@@ -174,6 +184,11 @@ class KaniAdapter:
         if selection is not None:
             return selection
         return classify_log(evidence, log, observed, observation.failure_reason)
+
+
+def _parsed_identities(evidence: AttemptEvidence, log: KaniLog) -> tuple[str, ...]:
+    """Return the package-qualified identities the parsed log established."""
+    return tuple(f"{evidence.spec.package}::{block.name}" for block in log.blocks)
 
 
 def _observed_with_verdict(

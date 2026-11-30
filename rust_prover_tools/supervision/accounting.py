@@ -65,7 +65,12 @@ def compare_identities(
     wanted = collections.Counter(expected)
     seen = collections.Counter(executed)
     missing = sorted((wanted - seen).elements())
-    unexpected = sorted((seen - wanted).elements())
+    # An identity that was expected at least once is never unexpected: its
+    # excess occurrences are the duplicate count, and reporting it in both
+    # fields would let one extra execution be counted twice.
+    unexpected = sorted(
+        identity for identity in (seen - wanted).elements() if identity not in wanted
+    )
     # A repeated identity is drift only when it exceeds its expected count, so
     # an exactly matched repeated expectation has no drift.
     duplicate = sorted(

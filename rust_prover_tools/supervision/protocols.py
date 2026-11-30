@@ -5,11 +5,17 @@ inspection, signal delivery, evidence destinations — is a protocol here. The
 production implementations are small; the test doubles are smaller still, and
 neither the runner nor an adapter needs to know which it received.
 
-The launcher protocol deliberately returns the outcome of a finished child
-rather than a live handle. A handle would force each caller to reconcile
-settlement, streams, and cancellation itself, which is exactly the machinery a
-consumer should not have to copy. Stopping a running child is expressed by
-``stop`` receiving a reason, so the launcher owns how a stop is delivered.
+The launcher seam the runner accepts is `HarnessLauncher`: its `start` returns a
+live `RunningHarnessHandle`, which the supervisor awaits, samples, and stops
+through `stop` and `settle`. That handle is not an inconvenience to avoid; it is
+the interface `ExecutionEnvironment.launcher` and `AttemptSupervisor.launcher`
+require, because the supervisor must read `done` and `group_id` while the child
+runs. An implementation of the finished-outcome shape cannot be injected there.
+
+`Launcher` and `Stopper` describe that finished-outcome alternative. Nothing in
+this package accepts them, so they are retained only as a record of the shape a
+future synchronous boundary could expose, not as an injection point. Implement
+`HarnessLauncher` to supply a launcher to the runner.
 """
 
 from __future__ import annotations
@@ -203,7 +209,11 @@ class HarnessLauncher(typ.Protocol):
 
 
 class Launcher(typ.Protocol):
-    """Runs one harness invocation and owns its process group."""
+    """An unused finished-outcome alternative to `HarnessLauncher`.
+
+    The runner does not accept this shape. Implement `HarnessLauncher` instead;
+    this protocol only records the outcome-returning interface.
+    """
 
     async def run(
         self,
@@ -234,7 +244,11 @@ class Launcher(typ.Protocol):
 
 
 class Stopper(typ.Protocol):
-    """The supervisor's view of a running child, for stopping it."""
+    """The stop handle the unused `Launcher` protocol takes.
+
+    `HarnessLauncher` needs no equivalent: its `start` returns a live handle
+    whose `stop` and `settle` carry the same information.
+    """
 
     @property
     def requested(self) -> StopReason | None:
