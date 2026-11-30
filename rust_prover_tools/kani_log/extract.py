@@ -39,7 +39,15 @@ MAX_PARSER_RECORDS: typ.Final[int] = 10_000
 __all__ = ("parse_kani_log", "parse_kani_log_lines", "unwinding_checks_enabled")
 
 
-def parse_kani_log(text: str) -> KaniLog:
+#: Bytes of retained log text one parse accepts by default.
+DEFAULT_MAX_RETAINED_BYTES: typ.Final[int] = 64 * 1024 * 1024
+
+
+def parse_kani_log(
+    text: str,
+    *,
+    max_retained_bytes: int = DEFAULT_MAX_RETAINED_BYTES,
+) -> KaniLog:
     """Read one Kani log into per-harness facts, or refuse it.
 
     Parameters
@@ -67,10 +75,16 @@ def parse_kani_log(text: str) -> KaniLog:
     banner``.
 
     """
-    return parse_kani_log_lines(_physical_lines(text))
+    return parse_kani_log_lines(
+        _physical_lines(text), max_retained_bytes=max_retained_bytes
+    )
 
 
-def parse_kani_log_lines(lines: cabc.Iterable[str]) -> KaniLog:
+def parse_kani_log_lines(
+    lines: cabc.Iterable[str],
+    *,
+    max_retained_bytes: int = DEFAULT_MAX_RETAINED_BYTES,
+) -> KaniLog:
     """Read a log supplied one line at a time, without holding it all.
 
     The parser still needs a small lookahead, so the source keeps a window
@@ -81,6 +95,10 @@ def parse_kani_log_lines(lines: cabc.Iterable[str]) -> KaniLog:
     ----------
     lines : cabc.Iterable[str]
         The log's physical lines, without terminators.
+    max_retained_bytes : int
+        Cumulative budget for the text this parse retains. The default is
+        `DEFAULT_MAX_RETAINED_BYTES`; a log whose retained text would exceed
+        the budget is refused rather than accumulated.
 
     Returns
     -------
@@ -92,9 +110,10 @@ def parse_kani_log_lines(lines: cabc.Iterable[str]) -> KaniLog:
     ------
     KaniLogError
         If the log is truncated, duplicated, interleaved, count-inconsistent,
-        from an unsupported version, or otherwise not a complete Kani report.
+        from an unsupported version, exceeds the retained-text budget, or is
+        otherwise not a complete Kani report.
     """
-    reader = Reader(StreamingLines(lines))
+    reader = Reader(StreamingLines(_bounded_lines(lines, max_retained_bytes)))
     version = _require_supported_banner(reader)
     return _reconcile(version, _scan(reader))
 
@@ -112,6 +131,25 @@ def _physical_lines(text: str) -> list[str]:
     if lines and not lines[-1]:
         lines.pop()
     return [line.removesuffix("\r") for line in lines]
+
+
+def _bounded_lines(
+    lines: cabc.Iterable[str], max_retained_bytes: int
+) -> cabc.Iterator[str]:
+    """Yield physical lines until the cumulative retained text would overflow.
+
+    The budget counts the UTF-8 bytes of every line the parse reads, plus its
+    terminator. The line that would take the total past the budget is refused
+    before it is yielded, so a caller never receives a log larger than stated.
+    """
+    total = 0
+    for line in lines:
+        encoded = len(line.encode("utf-8")) + 1
+        if total + encoded > max_retained_bytes:
+            msg = f"the log exceeds the retained budget of {max_retained_bytes} bytes"
+            raise KaniLogError(msg)
+        total += encoded
+        yield line
 
 
 def _require_supported_banner(reader: Reader) -> str:

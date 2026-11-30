@@ -182,3 +182,20 @@ def test_a_whitespace_line_at_the_line_budget_is_accepted() -> None:
     block = parse_kani_log_lines(iter([_BANNER, *text])).blocks[0]
 
     assert block.name == "h0"
+
+
+def test_the_retained_text_budget_is_enforced() -> None:
+    """Text below the budget parses; text above it is refused first.
+
+    The budget counts every line the parse reads plus its terminator, so the
+    line that would overflow is refused before it is yielded.
+    """
+    log = _description_report("small")
+    budget = len(log.encode("utf-8")) + len(log.splitlines())
+
+    parsed = parse_kani_log(log, max_retained_bytes=budget)
+    assert parsed.blocks[0].name == "h0"
+
+    with pytest.raises(KaniLogError) as caught:
+        parse_kani_log(log, max_retained_bytes=len(_BANNER.encode("utf-8")))
+    assert "retained budget" in caught.value.reason
