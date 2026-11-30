@@ -7,11 +7,11 @@ be kept up to date as work proceeds.
 
 Status: DELIVERED. main's #264 parser is adopted and this branch's supervision
 is layered on it, with main merged in, including its profile-based Kani 0.67.0
-and 0.68.0 release registry. The branch head is the seventh-review round's docs
-record; the gated code head is `3ac7d39`. The full deterministic gate reports
-3,744 passed and 27 skipped at that code head; `make all` counts collected
-outcomes, so a passing run and its skips are separate. The opt-in live Kani
-fixture passes at the same head: 2 passed in 735.80 s.
+and 0.68.0 release registry. The branch head is the seventh-review follow-up's
+docs record; the gated code head is `ac546f7`. The full deterministic gate
+reports 3,745 passed and 27 skipped at that code head; `make all` counts
+collected outcomes, so a passing run and its skips are separate. The opt-in
+live Kani fixture passes at the same head: 2 passed in 574.86 s.
 
 Branch:
 `issue-260-upstream-per-harness-kani-observability-and-inspectability-from-cuprum-723`
@@ -167,6 +167,16 @@ Plain-language terms used in this plan:
   before each review request; wait with `vsleep` as instructed on rate limits.
 
 ## Progress
+
+- [x] (2026-12-01) Follow-up review `6122328057` closed at `ac546f7`. Its
+  single finding: a heartbeat that reuses the latest measurement no longer
+  copies that sample's timestamp and elapsed time. The builder takes the
+  emission time separately; the monitor passes the sample's own values only
+  when it sampled on the same tick, and the current clock otherwise, so the
+  cached resource values are retained while elapsed advances. A 60-second
+  sample interval with one-second heartbeats now reports elapsed 1, 2 and 3
+  with unchanged measurements. `make all` reports 3,745 passed and 27 skipped;
+  the live Kani fixture reports 2 passed in 574.86 s.
 
 - [x] (2026-11-30) Seventh review round closed at `3ac7d39`. Review
   `6121362717`'s twelve findings are applied: signal installation restores
@@ -906,6 +916,9 @@ non-empty set:
   all closed at `3ac7d39`, gated at 3,744 passed and 27 skipped, fixture 735.80
   s, in review
   [#pullrequestreview-6121362717](https://github.com/leynos/rust-prover-tools/pull/266#pullrequestreview-6121362717).
+- `6122328057` (2026-11-30T23:21:49Z): 1 finding on `f732807` — closed at
+  `ac546f7`, gated at 3,745 passed and 27 skipped, fixture 574.86 s, in review
+  [#pullrequestreview-6122328057](https://github.com/leynos/rust-prover-tools/pull/266#pullrequestreview-6122328057).
 
 Each batch was implemented, gated (`make all` green), pushed and reconciled
 before the next review was requested. The PR is `MERGEABLE` and `CLEAN`, every
@@ -915,7 +928,7 @@ branch cannot reach the requested equilibrium by further remediation under this
 review pattern.
 
 Resume by requesting an incremental review of the pushed head that carries
-`3ac7d39` and this record. Do not request a full review unless CodeRabbit asks
+`ac546f7` and this record. Do not request a full review unless CodeRabbit asks
 for one, and keep the head fixed while the review runs.
 
 ## Surprises & discoveries
