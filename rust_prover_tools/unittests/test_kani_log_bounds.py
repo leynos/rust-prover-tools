@@ -191,11 +191,13 @@ def test_the_retained_text_budget_is_enforced() -> None:
     line that would overflow is refused before it is yielded.
     """
     log = _description_report("small")
-    budget = len(log.encode("utf-8")) + len(log.splitlines())
+    # The parser charges each line plus its terminator, which for a log with
+    # no trailing newline is its byte length plus one.
+    budget = len(log.encode("utf-8")) + 1
 
     parsed = parse_kani_log(log, max_retained_bytes=budget)
     assert parsed.blocks[0].name == "h0"
 
     with pytest.raises(KaniLogError) as caught:
-        parse_kani_log(log, max_retained_bytes=len(_BANNER.encode("utf-8")))
+        parse_kani_log(log, max_retained_bytes=budget - 1)
     assert "retained budget" in caught.value.reason
