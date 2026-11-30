@@ -7,11 +7,11 @@ be kept up to date as work proceeds.
 
 Status: DELIVERED. main's #264 parser is adopted and this branch's supervision
 is layered on it, with main merged in, including its profile-based Kani 0.67.0
-and 0.68.0 release registry. The branch head is the parser-budget round's docs
-record; the gated code head is the commit before it. The full deterministic
-gate reports 3,732 passed and 27 skipped at that code head; `make all` counts
-collected outcomes, so a passing run and its skips are separate. The opt-in
-live Kani fixture passes at the same head: 2 passed in 809.71 s.
+and 0.68.0 release registry. The branch head is the seventh-review round's docs
+record; the gated code head is `3ac7d39`. The full deterministic gate reports
+3,744 passed and 27 skipped at that code head; `make all` counts collected
+outcomes, so a passing run and its skips are separate. The opt-in live Kani
+fixture passes at the same head: 2 passed in 735.80 s.
 
 Branch:
 `issue-260-upstream-per-harness-kani-observability-and-inspectability-from-cuprum-723`
@@ -167,6 +167,19 @@ Plain-language terms used in this plan:
   before each review request; wait with `vsleep` as instructed on rate limits.
 
 ## Progress
+
+- [x] (2026-11-30) Seventh review round closed at `3ac7d39`. Review
+  `6121362717`'s twelve findings are applied: signal installation restores
+  after a partial install; both routes resolve a relative working directory
+  against the injected process directory; the monitor samples only when its
+  sampling deadline is due and retains measurements ahead of diagnostics; a
+  lost verifier log is appended to the stop detail without changing the stop
+  status; group settlement runs shielded in a finally after the leader wait;
+  the journal emits a corrected run-finish record when a late signal lands; the
+  evidence schema rejects a completed record with no timestamp; and the
+  inventory-cycle, unsupported-entry, exit-code and outcome contracts are
+  documented as they behave. `make all` reports 3,744 passed and 27 skipped;
+  the live Kani fixture reports 2 passed in 735.80 s.
 
 - [x] (2026-11-30) Review `6112954813` findings applied. The stopped-attempt
   verdict rule in this plan now states the classifier's real behaviour. The
@@ -889,8 +902,9 @@ non-empty set:
   and 27 skipped.
 - `6119354754`: 1 finding — closed at `f2bd185`, gated at 3,732 passed and 27
   skipped, fixture 809.71 s.
-- `6121362717` (2026-11-30T22:03:27Z): 12 new findings on that green head,
-  recorded in review
+- `6121362717` (2026-11-30T22:03:27Z): 12 new findings on that green head —
+  all closed at `3ac7d39`, gated at 3,744 passed and 27 skipped, fixture 735.80
+  s, in review
   [#pullrequestreview-6121362717](https://github.com/leynos/rust-prover-tools/pull/266#pullrequestreview-6121362717).
 
 Each batch was implemented, gated (`make all` green), pushed and reconciled
@@ -900,9 +914,9 @@ check passes, and the only merge input outstanding is CodeRabbit's
 branch cannot reach the requested equilibrium by further remediation under this
 review pattern.
 
-Resume by working review
-[#pullrequestreview-6110943048](https://github.com/leynos/rust-prover-tools/pull/266#pullrequestreview-6110943048)
-and its 12 findings in gated batches, as before.
+Resume by requesting an incremental review of the pushed head that carries
+`3ac7d39` and this record. Do not request a full review unless CodeRabbit asks
+for one, and keep the head fixed while the review runs.
 
 ## Surprises & discoveries
 

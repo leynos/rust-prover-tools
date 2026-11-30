@@ -90,7 +90,7 @@ runner loss. See the
   timeout and host-memory watchdog, typed outcomes and multiset accounting, and
   versioned JSONL and report schemas. Exposed through a typed Python API and
   `kani harnesses list`/`run`. Delivered; the full gate reports 3,518 passed
-  and 20 skipped at `242d5e0`, and the branch head is `fd01bfd`.
+  and 20 skipped at `242d5e0`, and the gated branch code head is `3ac7d39`.
 - [ ] 2.1.2. Adopt the capability in Cuprum. Requires 2.1.1. Wire the
   package-specific Make targets, CI matrix split, fault-check dependencies, the
   19-harness inventory, and any proof repairs in
