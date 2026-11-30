@@ -150,3 +150,23 @@ def test_cancellation_is_not_caught_as_a_sink_failure() -> None:
 
 class _CancelledAfterJsonl(BaseException):
     """A stand-in for cancellation arriving while evidence is written."""
+
+
+def test_a_storage_failure_does_not_hide_a_fatal_one() -> None:
+    """The first failure is evidence; the first fatal one is still raised.
+
+    A JSONL write that fails with an `OSError` is delivery evidence, but the
+    human sink's `RuntimeError` was already fatal to the caller, so both sinks
+    are attempted and the fatal failure is the one that propagates.
+    """
+    storage = OSError("the jsonl sink broke")
+    fatal = RuntimeError("the human sink broke")
+    diagnostics = Diagnostics(
+        jsonl=_FailsOnKind(storage),
+        human=_FailsOnKind(fatal),
+    )
+
+    with pytest.raises(RuntimeError, match="human sink broke"):
+        diagnostics.emit({"record": "run-finish"})
+
+    assert diagnostics.error is storage

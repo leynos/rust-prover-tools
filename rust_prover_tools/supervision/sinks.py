@@ -30,6 +30,9 @@ from rust_prover_tools.supervision.formatting import (
 from rust_prover_tools.supervision.human import render_human
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
+if typ.TYPE_CHECKING:
     from pathlib import Path
 
     from rust_prover_tools.supervision.results import DiagnosticRef
@@ -308,6 +311,11 @@ class Diagnostics:
     human: Sink = dc.field(default_factory=NullSink)
     jsonl: Sink = dc.field(default_factory=NullSink)
     _errors: list[Exception] = dc.field(default_factory=list)
+    #: First failure that is neither a storage failure nor a policy error.
+    #: A one-item list because the dataclass is frozen; it is reported
+    #: separately from `_errors`, which holds the first destination failure
+    #: whatever its kind.
+    _fatal: list[Exception] = dc.field(default_factory=list)
 
     @property
     def error(self) -> Exception | None:
@@ -319,34 +327,37 @@ class Diagnostics:
         if not self._errors:
             self._errors.append(error)
 
+    def _remember_fatal(self, error: Exception) -> None:
+        """Retain the first failure that is neither storage nor policy."""
+        if not isinstance(error, (OSError, ValueError)) and not self._fatal:
+            self._fatal.append(error)
+
     def emit(self, record: dict[str, object]) -> DiagnosticRef | None:
         """Write `record` to every sink and return its JSONL reference.
 
         Each sink is attempted independently: one destination's failure must
         not stop evidence reaching the other, which is the durable copy when
-        the human log is the one that broke. The first failure is retained for
-        the journal to report and re-raised once both sinks have been tried,
-        so a caller that already treats a sink failure as fatal still sees it.
-        Only ordinary failures are caught; cancellation and other
+        the human log is the one that broke. Failures are collected in sink
+        order, so the first of them is the destination evidence the journal
+        reports. Only ordinary failures are caught; cancellation and other
         `BaseException` control flow still unwinds at once.
         """
         from rust_prover_tools.supervision.results import DiagnosticRef
 
         start = self.jsonl.offset
         jsonl_ok = not (isinstance(self.jsonl, JsonlSink) and self.jsonl.failed)
-        first: Exception | None = None
+        errors: list[Exception] = []
         if jsonl_ok:
             try:
                 self.jsonl.write(record)
             except Exception as error:  # ruff: ignore[blind-except] - retained
-                first = error
+                errors.append(error)
                 jsonl_ok = False
         try:
             self.human.write(record)
         except Exception as error:  # ruff: ignore[blind-except] - retained
-            if first is None:
-                first = error
-        self._report(first)
+            errors.append(error)
+        self._report(errors)
         if not jsonl_ok or isinstance(self.jsonl, NullSink):
             return None
         return DiagnosticRef(sink="jsonl", offset=start)
@@ -355,31 +366,34 @@ class Diagnostics:
         """Flush both sinks, retaining the first destination failure.
 
         As with `emit`, a failure on one destination does not skip the other,
-        and the first failure is handled exactly as `emit` handles it.
+        and the failures are handled exactly as `emit` handles them.
         """
         sinks = (self.jsonl, self.human)
         if isinstance(self.jsonl, JsonlSink) and self.jsonl.failed:
             sinks = (self.human,)
-        first: Exception | None = None
+        errors: list[Exception] = []
         for sink in sinks:
             try:
                 sink.flush()
             except Exception as error:  # ruff: ignore[blind-except] - retained
-                if first is None:
-                    first = error
-        self._report(first)
+                errors.append(error)
+        self._report(errors)
 
-    def _report(self, first: Exception | None) -> None:
+    def _report(self, errors: cabc.Sequence[Exception]) -> None:
         """Retain one destination failure, re-raising the kinds that were.
 
         A storage failure is delivery evidence the journal reports, so it is
         retained rather than raised: the run's status is what the caller needs.
         Any other ordinary failure was already fatal to the caller before the
         remaining sinks were attempted, so it stays fatal, now that they have
-        been.
+        been. The first failure of any kind is the retained evidence; the
+        first non-storage failure is the one raised, whatever order they
+        arrived in.
         """
-        if first is None:
+        if not errors:
             return
-        self._remember(first)
-        if not isinstance(first, (OSError, ValueError)):
-            raise first
+        self._remember(errors[0])
+        for error in errors:
+            self._remember_fatal(error)
+        if self._fatal:
+            raise self._fatal[0]
