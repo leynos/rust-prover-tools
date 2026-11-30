@@ -360,6 +360,30 @@ async def test_the_monitor_samples_at_the_configured_interval() -> None:
 
 
 @_async_test
+async def test_sampling_follows_its_own_interval_not_the_heartbeat() -> None:
+    """A fast heartbeat reuses the latest sample instead of rescanning."""
+    clock = VirtualClock()
+    probe = ScriptedProbe()
+    environment = _environment(
+        ScriptedLauncher(script=Script(block=True)),
+        clock,
+        probe=probe,
+        statuses={spec().qualified: ExecutionStatus.TIMED_OUT},
+    )
+
+    await run_supervised(
+        (spec(),),
+        _config(
+            timeout_seconds=61.0,
+            sample_interval_seconds=60.0,
+            heartbeat_interval_seconds=1.0,
+        ),
+        environment,
+    )
+    assert len(probe.samples) == 2
+
+
+@_async_test
 async def test_a_launch_failure_is_not_counted_as_executed() -> None:
     """A child that never started is missing work, not a completed harness."""
     environment = _environment(

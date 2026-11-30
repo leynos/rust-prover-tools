@@ -300,14 +300,13 @@ def test_an_output_stream_of_the_wrong_shape_is_refused() -> None:
             decode_jsonl(json.dumps(record))
 
 
-def test_a_harness_finish_record_without_a_finish_time_is_accepted() -> None:
-    """The producer emits a null timestamp for a harness that never ran."""
+def test_a_completed_finish_record_without_a_timestamp_is_rejected() -> None:
+    """A completed harness must record its finish time."""
     record = _valid_record("harness-finish")
     record["timestamp"] = None
 
-    (decoded,) = decode_jsonl(json.dumps(record))
-
-    assert decoded["timestamp"] is None
+    with pytest.raises(EvidenceFormatError, match="timestamp"):
+        decode_jsonl(json.dumps(record))
 
 
 def test_a_not_run_result_round_trips_through_its_finish_record() -> None:

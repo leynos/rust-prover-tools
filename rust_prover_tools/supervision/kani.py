@@ -159,7 +159,11 @@ class KaniAdapter:
                 observed,
                 identities=_parsed_identities(evidence, log),
             )
-        stopped = _stop_status(evidence, observed)
+        stopped = _stop_status(
+            evidence,
+            observed,
+            spool_error=observation.spool_error,
+        )
         if stopped is not None:
             return stopped
         refused = _refusal_status(evidence, observation, observed, self.version)
@@ -270,8 +274,16 @@ def _verifier_ran(facts: KaniLiveFacts) -> bool:
 def _stop_status(
     evidence: AttemptEvidence,
     observed: Observed,
+    *,
+    spool_error: str | None,
 ) -> HarnessClassification | None:
-    """Return the classification a supervisor stop implies, if any."""
+    """Return the classification a supervisor stop implies, if any.
+
+    A stop outranks the status, but a spool that could not be created is still
+    a lost evidence trail. It is appended to the stop detail so a timeout and
+    the missing log are both reported; a stop with no spool failure is
+    unchanged.
+    """
     status = {
         StopReason.TIMEOUT: ExecutionStatus.TIMED_OUT,
         StopReason.MEMORY_WATCHDOG: ExecutionStatus.MEMORY_EXHAUSTED,
@@ -282,6 +294,8 @@ def _stop_status(
     detail = evidence.stop_detail or evidence.stop_reason.value
     if evidence.os_reported_oom_kill is not None:
         detail = f"{detail}; oom_kill_delta={evidence.os_reported_oom_kill}"
+    if spool_error is not None:
+        detail = f"{detail}; cannot retain the verifier log: {spool_error}"
     return classification(status, detail=detail, observed=observed)
 
 

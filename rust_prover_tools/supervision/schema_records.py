@@ -75,12 +75,13 @@ def validate_record_values(
                 require_str(document[field], subject=f"{subject}.{field}")
         return
     require_str(document["run_id"], subject=f"{subject}.run_id")
-    # A harness-finish record for a harness that never ran has no finish time,
-    # which is the one record kind whose producer can emit a null timestamp.
+    # A harness-finish record for a harness that never ran has no finish time.
+    # It is the one record whose producer can emit a null timestamp, so a
+    # completed harness still has to record when it finished.
     require_str(
         document["timestamp"],
         subject=f"{subject}.timestamp",
-        optional=kind == "harness-finish",
+        optional=kind == "harness-finish" and document["status"] == "not-run",
     )
     if kind == "run-start":
         _validate_run_start(document, subject=subject)

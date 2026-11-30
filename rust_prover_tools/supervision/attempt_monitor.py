@@ -181,17 +181,27 @@ class AttemptMonitor:
         if running.done:
             return False
         elapsed = max(0.0, self.clock.monotonic() - started_monotonic)
-        sample = self.probe.sample(
-            self.spec,
-            group_id=running.group_id,
-            started_at=started_at,
-            started_monotonic=started_monotonic,
-        )
-        # Retain the measurement before any diagnostic can fail: a heartbeat
-        # write error must not erase the sample the interrupted report needs.
-        self.samples.append(sample)
+        due = elapsed >= self._next_sample
+        if due or not self.samples:
+            # A heartbeat can arrive before the first sampling deadline, and it
+            # still needs a measurement. That baseline sample does not consume
+            # a sample interval or emit a sample record; every intervening
+            # heartbeat reuses the latest measurement, so a heartbeat faster
+            # than the sampling interval cannot multiply resource scans.
+            sample = self.probe.sample(
+                self.spec,
+                group_id=running.group_id,
+                started_at=started_at,
+                started_monotonic=started_monotonic,
+            )
+            # Retain the measurement before any diagnostic can fail: a
+            # heartbeat write error must not erase the sample the interrupted
+            # report needs.
+            self.samples.append(sample)
+        else:
+            sample = self.samples[-1]
         recorded = False
-        if elapsed >= self._next_sample:
+        if due:
             self._next_sample += self.config.sample_interval_seconds
             recorded = True
         if elapsed >= self._next_heartbeat:

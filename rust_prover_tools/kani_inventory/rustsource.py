@@ -8,10 +8,11 @@ the source-plan use case works when a proof module is registered rather than
 placed in the conventional directory.
 
 Discovery refuses a missing module file, an ambiguous pair of candidates
-(``foo.rs`` and ``foo/mod.rs``), and a file reachable twice. Those are not
-partial-discovery conditions: each makes the resolved inventory describe a tree
-Rust itself would reject, so continuing would produce selectors that cannot
-exist.
+(``foo.rs`` and ``foo/mod.rs``), and a module file that forms a cycle. A file
+reached through two sibling declarations is allowed and keeps both module
+paths. Those refusals are not partial-discovery conditions: each makes the
+resolved inventory describe a tree Rust itself would reject, so continuing
+would produce selectors that cannot exist.
 """
 
 from __future__ import annotations
@@ -124,7 +125,7 @@ def collect_proofs(
     ------
     InventoryDiscoveryError
         Raised for an unreadable file, a missing or ambiguous module file, or
-        a module file reachable twice.
+        a module file that forms a cycle.
     """
     repository_root = repository_root.resolve()
     walk = _Walk(repository_root)

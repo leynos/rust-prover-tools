@@ -88,7 +88,7 @@ def test_a_missing_path_attribute_file_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_module_cycle_is_refused(tmp_path: Path) -> None:
-    """A file reachable twice would produce duplicate selectors."""
+    """A module file that forms a cycle would recurse without end."""
     (tmp_path / "src").mkdir()
     first = tmp_path / "src" / "a.rs"
     second = tmp_path / "src" / "b.rs"

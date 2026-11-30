@@ -37,7 +37,9 @@ def unsupported_constructs(reader: Reader) -> list[str]:
     Raises
     ------
     KaniLogError
-        Never directly; a truncated list simply ends at the last entry.
+        Raised when the list contains 10,001 matching entries, one more than
+        `MAX_UNSUPPORTED`. A truncated list whose input ends early simply ends
+        at the last entry.
     """
     reader.take()
     names: list[str] = []

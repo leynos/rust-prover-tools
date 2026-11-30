@@ -122,18 +122,29 @@ def route_working_directory(route: KaniRoute, *, process_cwd: Path) -> Path:
     route : KaniRoute
         Selected legacy or snapshot route.
     process_cwd : Path
-        Process working directory the caller resolved, used only when a
-        snapshot route names none.
+        Process working directory the caller resolved. A relative route
+        directory is joined to it, and it is returned as-is when a snapshot
+        route names none.
 
     Returns
     -------
     Path
-        The proof working directory. This function never reads the process
-        working directory itself.
+        The proof working directory. An absolute route directory is returned
+        unchanged; a relative one is joined to `process_cwd`. This function
+        never reads the process working directory itself.
     """
     if isinstance(route, LegacyRoute):
-        return route.cwd
-    return process_cwd if route.cwd is None else route.cwd
+        return _route_directory(route.cwd, process_cwd)
+    if route.cwd is None:
+        return process_cwd
+    return _route_directory(route.cwd, process_cwd)
+
+
+def _route_directory(directory: Path, process_cwd: Path) -> Path:
+    """Join one route directory to the caller's process directory."""
+    if directory.is_absolute():
+        return directory
+    return process_cwd / directory
 
 
 def _launch_environment(command: CommandSpec) -> LaunchEnvironment:

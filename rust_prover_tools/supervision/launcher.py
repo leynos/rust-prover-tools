@@ -136,6 +136,26 @@ async def _settle_group(group_id: int | None) -> None:
             _signal_group(group_id, signal.SIGKILL)
 
 
+async def _settle_group_shielded(group_id: int | None) -> None:
+    """Settle the owned group even when the caller is being cancelled.
+
+    This mirrors Cuprum's teardown primitive: the settlement runs as its own
+    task under ``asyncio.shield``, and a caller cancellation is re-raised only
+    after the settlement has finished, so a repeated cancellation cannot leave
+    the group half-settled. `None` names a run with no recorded pid and is the
+    no-op a launch failure reaches. The wait is retried after each cancellation
+    rather than letting the first one abandon the group.
+    """
+    task = asyncio.ensure_future(_settle_group(group_id))
+    try:
+        await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.shield(task)
+        raise
+
+
 class CuprumHarnessLauncher:
     """Run one harness invocation through Cuprum and report its termination.
 
@@ -230,14 +250,17 @@ class CuprumHarnessLauncher:
         try:
             cmd, context = command_for(build(spec))
             output, drains = self._streams(recorder, on_line, started, relay)
-            with cuprum.observe(recorder):
-                run = asyncio.ensure_future(cmd.run(output=output, context=context))
-                result = await self._await_run(run, recorder)
-            # The leader has exited, but a descendant it started can still be
-            # in the owned group. Settle that group before reporting the
-            # invocation finished; the leader's own status is already held in
-            # `result` and is returned unchanged.
-            await _settle_group(recorder.pid)
+            try:
+                with cuprum.observe(recorder):
+                    run = asyncio.ensure_future(cmd.run(output=output, context=context))
+                    result = await self._await_run(run, recorder)
+            finally:
+                # The leader has exited or the wait was cancelled, but a
+                # descendant it started can still be in the owned group.
+                # Settle that group on every exit from the wait, before the
+                # drain settlement; the leader's own status is already held in
+                # `result` and is returned unchanged.
+                await _settle_group_shielded(recorder.pid)
             await settle_drains(drains)
         except (OSError, cuprum.UnknownProgramError) as error:
             # A relayed callback failure is the primary failure even though it

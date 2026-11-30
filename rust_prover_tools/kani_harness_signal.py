@@ -104,8 +104,13 @@ def install_interrupt_handlers(
     """Install SIGINT and SIGTERM handlers for the duration of the block.
 
     Installation is synchronous and has no suspension point, so a caller
-    cannot be interrupted while the previous dispositions are being recorded
-    and replaced. Restoring them is the block's only exit action.
+    cannot be pre-empted between recording the previous dispositions and
+    replacing them. The installation loop is still inside the restoration
+    block, because a handler exception delivered between the two
+    ``signal.signal`` calls would otherwise leave the first replacement
+    installed. Restoring every saved disposition is the block's exit action,
+    whether installation completed, failed part-way, or the block exited
+    normally.
 
     Parameters
     ----------
@@ -122,9 +127,9 @@ def install_interrupt_handlers(
         return
     signums = (signal.SIGINT, signal.SIGTERM)
     previous = _validated_dispositions(signums)
-    for signum in signums:
-        signal.signal(signum, interrupt._handle)
     try:
+        for signum in signums:
+            signal.signal(signum, interrupt._handle)
         yield
     finally:
         for signum, disposition in previous.items():

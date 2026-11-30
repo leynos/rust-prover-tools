@@ -56,23 +56,24 @@ def test_cfg_attr_conditionality_follows_its_nested_attribute(
     assert conditional == (gating or (is_proof and predicate != "kani"))
 
 
-def test_a_parameterized_contract_proof_is_recognised(tmp_path: Path) -> None:
-    """A contract proof carries its contracted function as an argument."""
-    root = write_lib(
-        tmp_path,
-        "#[kani::proof_for_contract(check)]\nfn contract() {}\n",
-    )
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("#[kani::proof_for_contract(check)]\nfn contract() {}\n", ["contract"]),
+        ("#[kani :: proof]\nfn spaced() {}\n", ["spaced"]),
+        ("#[kani /* note */ :: proof]\nfn commented() {}\n", ["commented"]),
+        ("#[::kani::proof]\nfn absolute() {}\n", ["absolute"]),
+    ],
+)
+def test_attribute_spellings_select_the_same_proof(
+    tmp_path: Path,
+    source: str,
+    expected: list[str],
+) -> None:
+    """Whitespace, comments, and leading paths do not change the selector."""
+    root = write_lib(tmp_path, source)
 
-    assert [proof.pretty_name for proof in collect_proofs(root, tmp_path)] == [
-        "contract"
-    ]
-
-
-def test_whitespace_inside_an_attribute_path_is_tolerated(tmp_path: Path) -> None:
-    """Attributes are token sequences, not fixed spellings."""
-    root = write_lib(tmp_path, "#[kani :: proof]\nfn spaced() {}\n")
-
-    assert [proof.pretty_name for proof in collect_proofs(root, tmp_path)] == ["spaced"]
+    assert [proof.pretty_name for proof in collect_proofs(root, tmp_path)] == expected
 
 
 def test_a_raw_path_attribute_value_is_accepted(tmp_path: Path) -> None:
@@ -84,18 +85,6 @@ def test_a_raw_path_attribute_value_is_accepted(tmp_path: Path) -> None:
 
     assert [proof.pretty_name for proof in collect_proofs(root, tmp_path)] == [
         "proofs::via_raw"
-    ]
-
-
-def test_a_comment_inside_an_attribute_is_tolerated(tmp_path: Path) -> None:
-    """A block comment inside an attribute is whitespace, not a name."""
-    root = write_lib(
-        tmp_path,
-        "#[kani /* note */ :: proof]\nfn commented() {}\n",
-    )
-
-    assert [proof.pretty_name for proof in collect_proofs(root, tmp_path)] == [
-        "commented"
     ]
 
 
@@ -354,15 +343,6 @@ def test_a_raw_path_followed_by_a_comment_is_accepted(tmp_path: Path) -> None:
 
     assert [proof.pretty_name for proof in collect_proofs(root, tmp_path)] == [
         "proofs::h"
-    ]
-
-
-def test_an_absolute_kani_attribute_is_a_proof(tmp_path: Path) -> None:
-    """`::kani::proof` names the same path from the crate root."""
-    root = write_lib(tmp_path, "#[::kani::proof]\nfn absolute() {}\n")
-
-    assert [proof.pretty_name for proof in collect_proofs(root, tmp_path)] == [
-        "absolute"
     ]
 
 

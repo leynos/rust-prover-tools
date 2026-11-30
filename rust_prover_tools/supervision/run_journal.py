@@ -129,8 +129,10 @@ class RunJournal:
         The interruption signal is read twice: once to assemble the report,
         and once after the closing evidence has been written. A signal that
         arrives while the `run-finish` record or the report is being written
-        therefore still publishes and returns an interrupted report, while a
-        run that receives no signal keeps its assembled result.
+        still publishes and returns an interrupted report, and the corrected
+        report is emitted as a second `run-finish` record so the JSONL closing
+        diagnostics describe the same outcome the returned report does. A run
+        that receives no signal keeps its single assembled result.
         """
         signum = signum_of()
         if signum is not None:
@@ -144,29 +146,39 @@ class RunJournal:
         # published before the first evidence failure is re-raised.
         retained: Exception | None = None
         try:
-            self.diagnostics.emit(
-                run_finish_record(
-                    run_id=self.run_id,
-                    timestamp=ledger.finished_at,
-                    report=report,
-                )
-            )
-            self.diagnostics.flush()
+            self._emit_finish(ledger.finished_at, report)
         except Exception as error:  # ruff: ignore[blind-except] - retained
             retained = error
         self._write_report(report)
         latest = signum_of()
         if latest is not None and latest != signum:
             # A signal that landed while the closing evidence was written
-            # changes what the run means, so publish the corrected report.
+            # changes what the run means, so publish the corrected report and
+            # the closing record that describes it.
             ledger.interrupted = True
             ledger.interrupt_signal = latest
             report = self._assemble(ledger, started_at, expected)
+            try:
+                self._emit_finish(ledger.finished_at, report)
+            except Exception as error:  # ruff: ignore[blind-except] - retained
+                if retained is None:
+                    retained = error
             self._write_report(report)
         failure = diagnostic_error or self.diagnostics.error or retained
         if failure is not None:
             raise failure
         return report
+
+    def _emit_finish(self, timestamp: dt.datetime, report: RunReport) -> None:
+        """Emit and flush one run-finish record for `report`."""
+        self.diagnostics.emit(
+            run_finish_record(
+                run_id=self.run_id,
+                timestamp=timestamp,
+                report=report,
+            )
+        )
+        self.diagnostics.flush()
 
     def _assemble(
         self,

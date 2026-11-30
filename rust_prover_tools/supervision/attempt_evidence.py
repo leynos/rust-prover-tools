@@ -39,8 +39,7 @@ class AttemptEvidence:
     stop_reason : StopReason
         Why the supervisor stopped waiting.
     exit_code : int | None
-        Raw child status, or `None` when the child was signalled or never
-        started.
+        Raw child status, or `None` when the child has no recorded status.
     signal_number : int | None
         POSIX signal that ended the child.
     launch_error : str | None
@@ -109,7 +108,18 @@ class AttemptSettlement:
     stop_detail: str
 
     def to_evidence(self) -> AttemptEvidence:
-        """Build the attempt's evidence with each summary from its samples."""
+        """Build the attempt's evidence with each summary from its samples.
+
+        The launch result's exit code is copied unchanged, including the
+        negative status a signalled child reports, and `signal_number` carries
+        the signal separately. A `None` exit code means the child has no
+        recorded status.
+
+        Returns
+        -------
+        AttemptEvidence
+            The evidence reduced from this settlement.
+        """
         return AttemptEvidence(
             spec=self.spec,
             stop_reason=self.stop_reason,
