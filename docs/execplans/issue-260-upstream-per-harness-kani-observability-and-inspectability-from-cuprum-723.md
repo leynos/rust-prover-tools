@@ -851,6 +851,30 @@ merge of main's Kani 0.68 qualification, the two full-review batches, the
 test-strength batch, the follow-up batch, and the cleanup-fix round. Each was
 gated before the next was requested.
 
+## Convergence assessment at handoff
+
+Full review `6108840261` (2026-11-30T08:23:16Z) posts **20 new actionable
+comments** against head `d11605a`, whose gates are green (3,675 passed, 27
+skipped) and whose previous review round was closed. Its body is saved at
+`/tmp/rpt-266-review-6108840261.md`.
+
+The full-review sequence is non-convergent on this branch:
+
+- `6091178516`: 31 findings — all implemented and gated.
+- `6105065157`: 16 findings — all implemented and gated.
+- `6108464357`: 1 finding — implemented and gated.
+- `6108840261`: 20 new findings on the resulting green head.
+
+Each batch was implemented, gated (`make all` green), pushed and reconciled
+before the next review was requested. The PR is `MERGEABLE` and `CLEAN`, every
+check passes, and the only merge input outstanding is CodeRabbit's
+`CHANGES_REQUESTED` decision. Approval is a precondition for merging, so the
+branch cannot reach the requested equilibrium by further remediation under this
+review pattern.
+
+Resume by working `/tmp/rpt-266-review-6108840261.md` in gated batches, as
+before.
+
 ## Surprises & discoveries
 
 - Observation: Kani 0.67.0 is installed on this host at
