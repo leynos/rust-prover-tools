@@ -182,7 +182,8 @@ class AttemptMonitor:
             return False
         elapsed = max(0.0, self.clock.monotonic() - started_monotonic)
         due = elapsed >= self._next_sample
-        if due or not self.samples:
+        sample_taken = due or not self.samples
+        if sample_taken:
             # A heartbeat can arrive before the first sampling deadline, and it
             # still needs a measurement. That baseline sample does not consume
             # a sample interval or emit a sample record; every intervening
@@ -207,10 +208,21 @@ class AttemptMonitor:
         if elapsed >= self._next_heartbeat:
             self._next_heartbeat += self.config.heartbeat_interval_seconds
             observer = self.observer()
+            # A reused measurement must not freeze the heartbeat's clock: only
+            # a sample taken on this tick supplies its own timestamp and
+            # elapsed time. Otherwise elapsed and idle disagree, and later
+            # heartbeats repeat the old sample's time until sampling resumes.
+            timestamp_utc, heartbeat_elapsed = (
+                (sample.timestamp_utc, sample.elapsed_seconds)
+                if sample_taken
+                else (self.clock.now(), elapsed)
+            )
             self.diagnostics.emit(
                 heartbeat_record(
                     run_id=self.run_id,
                     sample=sample,
+                    timestamp_utc=timestamp_utc,
+                    elapsed_seconds=heartbeat_elapsed,
                     idle_seconds=idle_seconds(self.last_output_elapsed(), elapsed),
                     last_progress=(
                         None if observer is None else observer.last_progress

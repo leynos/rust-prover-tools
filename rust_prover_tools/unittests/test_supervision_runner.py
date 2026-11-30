@@ -336,11 +336,13 @@ async def test_the_monitor_samples_at_the_configured_interval() -> None:
             )
 
     probe = _TimedProbe()
+    jsonl = MemorySink()
     environment = _environment(
         ScriptedLauncher(script=Script(block=True), clock=clock),
         clock,
         probe=probe,
         sleeper=sleeper,
+        sinks=Diagnostics(jsonl=jsonl),
     )
 
     await run_supervised(
@@ -357,6 +359,10 @@ async def test_the_monitor_samples_at_the_configured_interval() -> None:
     # The timeout tick samples too, so the third call is at the deadline.
     assert probe.times == [2.0, 4.0, 6.0]
     assert len(probe.samples) == 3
+    # A heartbeat due on the same tick as a sample reports that sample's own
+    # timestamp and elapsed time, not values re-derived from the tick.
+    heartbeats = [record for record in jsonl.records if record["record"] == "heartbeat"]
+    assert [record["elapsed_seconds"] for record in heartbeats] == [1.0, 2.0, 3.0]
 
 
 @_async_test
@@ -381,6 +387,45 @@ async def test_sampling_follows_its_own_interval_not_the_heartbeat() -> None:
         environment,
     )
     assert len(probe.samples) == 2
+
+
+@_async_test
+async def test_a_heartbeat_reports_its_own_elapsed_time() -> None:
+    """A reused sample keeps its measurements but not its frozen clock.
+
+    The 60-second sampling interval means every heartbeat after the first
+    reuses one measurement. The heartbeat must still say when it fired, or
+    its elapsed time and idle duration disagree and later heartbeats appear
+    to stand still.
+    """
+    clock = VirtualClock()
+    jsonl = MemorySink()
+    environment = _environment(
+        ScriptedLauncher(script=Script(block=True)),
+        clock,
+        sinks=Diagnostics(jsonl=jsonl),
+        statuses={spec().qualified: ExecutionStatus.TIMED_OUT},
+    )
+
+    await run_supervised(
+        (spec(),),
+        _config(
+            timeout_seconds=3.0,
+            sample_interval_seconds=60.0,
+            heartbeat_interval_seconds=1.0,
+        ),
+        environment,
+    )
+
+    heartbeats = [record for record in jsonl.records if record["record"] == "heartbeat"]
+    assert [record["elapsed_seconds"] for record in heartbeats] == [1.0, 2.0, 3.0]
+    # The cached measurement is retained: every heartbeat carries the one
+    # baseline sample's resource values while its clock keeps advancing.
+    assert all(
+        record["group_rss"] == heartbeats[0]["group_rss"] for record in heartbeats
+    )
+    timestamps = [typ.cast("str", record["timestamp"]) for record in heartbeats]
+    assert timestamps == sorted(set(timestamps))
 
 
 @_async_test

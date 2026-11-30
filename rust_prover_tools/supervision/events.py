@@ -250,10 +250,13 @@ def sample_record(*, run_id: str, sample: ResourceSample) -> dict[str, object]:
     }
 
 
-def heartbeat_record(
+# pylint: disable-next=too-many-arguments
+def heartbeat_record(  # ruff: ignore[too-many-arguments] - one field per record
     *,
     run_id: str,
     sample: ResourceSample,
+    timestamp_utc: dt.datetime,
+    elapsed_seconds: float,
     idle_seconds: float,
     last_progress: str | None,
 ) -> dict[str, object]:
@@ -264,7 +267,13 @@ def heartbeat_record(
     run_id : str
         Owning run identifier.
     sample : ResourceSample
-        Sample whose values the heartbeat carries.
+        Sample whose resource values the heartbeat carries.
+    timestamp_utc : datetime.datetime
+        Wall-clock time the heartbeat was emitted.
+    elapsed_seconds : float
+        Seconds since the harness invocation started when it was emitted.
+        A heartbeat that reuses an earlier sample passes the emission time
+        here, so its clock is not frozen at the measurement.
     idle_seconds : float
         Seconds since the last observed output, clamped to be non-negative.
     last_progress : str | None
@@ -281,8 +290,8 @@ def heartbeat_record(
         "package": sample.package,
         "harness": sample.harness,
         "attempt": sample.attempt,
-        "timestamp": utc_text(sample.timestamp_utc),
-        "elapsed_seconds": round(sample.elapsed_seconds, 6),
+        "timestamp": utc_text(timestamp_utc),
+        "elapsed_seconds": round(elapsed_seconds, 6),
         "idle_seconds": round(max(0.0, idle_seconds), 6),
         "group_rss": measurement_document(sample.group_rss),
         "host_available": measurement_document(sample.host_available),

@@ -378,7 +378,12 @@ def test_every_record_kind_can_be_decoded() -> None:
         ),
         sample_record(run_id="run-1", sample=sample),
         heartbeat_record(
-            run_id="run-1", sample=sample, idle_seconds=0.0, last_progress=None
+            run_id="run-1",
+            sample=sample,
+            timestamp_utc=sample.timestamp_utc,
+            elapsed_seconds=sample.elapsed_seconds,
+            idle_seconds=0.0,
+            last_progress=None,
         ),
         harness_finish_record(run_id="run-1", result=_result()),
         run_finish_record(run_id="run-1", timestamp=clock.now(), report=_report()),
