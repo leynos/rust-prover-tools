@@ -7,10 +7,11 @@ be kept up to date as work proceeds.
 
 Status: DELIVERED. main's #264 parser is adopted and this branch's supervision
 is layered on it, with main merged in, including its profile-based Kani 0.67.0
-and 0.68.0 release registry. The branch head is `171faaa`. The full
-deterministic gate reports 3,674 passed and 27 skipped at that head; `make all`
-counts collected outcomes, so a passing run and its skips are separate. The
-opt-in live Kani fixture passes at the same head: 2 passed in 470.79 s.
+and 0.68.0 release registry. The branch head is `edc1ede`, the docs-only
+successor of the gated code head `171faaa`. The full deterministic gate reports
+3,674 passed and 27 skipped at `171faaa`; `make all` counts collected outcomes,
+so a passing run and its skips are separate. The opt-in live Kani fixture
+passes at the same head: 2 passed in 470.79 s.
 
 Branch:
 `issue-260-upstream-per-harness-kani-observability-and-inspectability-from-cuprum-723`
@@ -840,9 +841,9 @@ and threshold validation) closed after `169c29c`. The final cleanup comment,
 reporting a monitor fault that lands during cleanup, closed with its
 non-vacuous regression at the head named in Status.
 
-Every gate named in Status is green at that head, the PR head matches it, and
-the branch is `MERGEABLE` and `CLEAN`. CodeRabbit's review decision is the only
-remaining merge input.
+Every gate named in Status is green at code head `171faaa`, the PR head is its
+docs-only successor `edc1ede`, and the branch is `MERGEABLE` and `CLEAN`.
+CodeRabbit's review decision is the only remaining merge input.
 
 Progress entries after `1476458`: the isolated-witness round, the observation
 seam, the parent-cleanup and setup-window rounds, the CLI boundary round, the
