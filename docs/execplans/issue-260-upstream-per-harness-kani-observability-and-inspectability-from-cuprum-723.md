@@ -9,9 +9,9 @@ Status: DELIVERED. main's #264 parser is adopted and this branch's supervision
 is layered on it, with main merged in, including its profile-based Kani 0.67.0
 and 0.68.0 release registry. The branch head is the parser-budget round's docs
 record; the gated code head is the commit before it. The full deterministic
-gate reports 3,675 passed and 27 skipped at that code head; `make all` counts
+gate reports 3,690 passed and 27 skipped at that code head; `make all` counts
 collected outcomes, so a passing run and its skips are separate. The opt-in
-live Kani fixture passes at the same head: 2 passed in 272.47 s.
+live Kani fixture passes at the same head: 2 passed in 39.31 s.
 
 Branch:
 `issue-260-upstream-per-harness-kani-observability-and-inspectability-from-cuprum-723`
