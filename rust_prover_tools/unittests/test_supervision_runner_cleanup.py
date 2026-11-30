@@ -276,3 +276,42 @@ async def test_a_settlement_failure_is_propagated_after_a_clean_wait() -> None:
         await run_supervised((spec(),), _config(), environment)
 
     assert any(record["record"] == "run-finish" for record in jsonl.records)
+
+
+@_async_test
+async def test_a_monitor_fault_during_cleanup_is_reported() -> None:
+    """A monitor that fails while cleanup runs is still the primary failure.
+
+    The child settles first, so the monitor is still pending when the join
+    begins; its cancellation path then raises. Without the cleanup-time
+    capture, that exception would be discarded and the run would look clean.
+    """
+    jsonl = MemorySink()
+    launcher = ScriptedLauncher(script=Script(exit_code=0))
+
+    async def failing_monitor(
+        self: object,
+        running: object,
+        started_at: object,
+        started_monotonic: object,
+    ) -> None:
+        """Raise as a monitor fault completing during cleanup would."""
+        del self, running, started_at, started_monotonic
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            msg = "the monitor failed during cleanup"
+            raise RuntimeError(msg) from None
+
+    environment = _environment(launcher, VirtualClock(), sinks=Diagnostics(jsonl=jsonl))
+
+    with (
+        mock.patch.object(
+            attempt_module.AttemptSupervisor, "_monitor", failing_monitor
+        ),
+        pytest.raises(RuntimeError, match="the monitor failed during cleanup"),
+    ):
+        await run_supervised((spec(),), _config(timeout_seconds=60.0), environment)
+
+    assert launcher.stops, "the monitor fault did not stop the child"
+    assert any(record["record"] == "run-finish" for record in jsonl.records)

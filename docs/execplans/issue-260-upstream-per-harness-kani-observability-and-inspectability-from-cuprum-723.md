@@ -7,8 +7,8 @@ be kept up to date as work proceeds.
 
 Status: DELIVERED. main's #264 parser is adopted and this branch's supervision
 is layered on it, with main merged in, including its profile-based Kani 0.67.0
-and 0.68.0 release registry. The branch head is `59ef880`. The full
-deterministic gate reports 3,673 passed and 27 skipped at that head; `make all`
+and 0.68.0 release registry. The branch head is `171faaa`. The full
+deterministic gate reports 3,674 passed and 27 skipped at that head; `make all`
 counts collected outcomes, so a passing run and its skips are separate. The
 opt-in live Kani fixture passes at the same head: 2 passed in 470.79 s.
 
@@ -826,18 +826,29 @@ test-strength comments included. The branch is ready for an incremental
 approval review; any thread still open on GitHub is awaiting that review rather
 than an unimplemented fix.
 
-## Open full review at handoff
+## Final review disposition
 
-Full review `6105065157` (2026-11-29T22:10:44Z) posts 16 new actionable
-comments. Its body is saved at `/tmp/rpt-266-review-6105065157.md`; read the
-review for the per-line requirements. The branch is green, `MERGEABLE` and
-`CLEAN`, with every check passing; CodeRabbit's `CHANGES_REQUESTED` is the only
-merge blocker.
+Review `6105065157` posted 16 comments; all are closed. They were grouped and
+committed as follows: discovery/masking/selection and snapshot argument
+validation, the attempt's output timing, initial-wait cancellation and
+waiter/settlement retention, evidence documentation and exact run-start
+thresholds, interrupted-recording precedence, schema integer and `detail`
+validation, the observer budget examples, the real-process live witness, the
+witness reaper and SIGTERM settlement. The follow-up review's five comments
+(masking preamble, waiter retention, watchdog rendering, result-before-finish,
+and threshold validation) closed after `169c29c`. The final cleanup comment,
+reporting a monitor fault that lands during cleanup, closed with its
+non-vacuous regression at the head named in Status.
 
-The review sequence on this branch has not converged: the first full review
-posted 31 findings, the follow-ups posted 7 and then 1, and this fresh full
-review posts 16 more against the same, now-green changeset. Each batch was
-implemented and gated before the next review was requested.
+Every gate named in Status is green at that head, the PR head matches it, and
+the branch is `MERGEABLE` and `CLEAN`. CodeRabbit's review decision is the only
+remaining merge input.
+
+Progress entries after `1476458`: the isolated-witness round, the observation
+seam, the parent-cleanup and setup-window rounds, the CLI boundary round, the
+merge of main's Kani 0.68 qualification, the two full-review batches, the
+test-strength batch, the follow-up batch, and the cleanup-fix round. Each was
+gated before the next was requested.
 
 ## Surprises & discoveries
 
