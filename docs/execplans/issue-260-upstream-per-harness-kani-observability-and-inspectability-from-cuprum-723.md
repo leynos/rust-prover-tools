@@ -881,9 +881,17 @@ non-empty set:
 - `6108464357`: 1 new finding — closed.
 - `6108840261`: 20 new findings — all closed at `dc9fef3`, gated at 3,690
   passed and 27 skipped.
-- `6110943048` (2026-11-30T11:00:16Z): 12 new findings on that green head,
+- `6110943048` (2026-11-30T11:00:16Z): 12 new findings — all closed.
+- `6111785678`: 2 documentation findings — closed.
+- `6112954813`: 5 findings — all closed.
+- `6114680861`: 1 finding — closed.
+- `6116966069`: 24 findings — all closed at `7a5914a`, gated at 3,731 passed
+  and 27 skipped.
+- `6119354754`: 1 finding — closed at `f2bd185`, gated at 3,732 passed and 27
+  skipped, fixture 809.71 s.
+- `6121362717` (2026-11-30T22:03:27Z): 12 new findings on that green head,
   recorded in review
-  [#pullrequestreview-6110943048](https://github.com/leynos/rust-prover-tools/pull/266#pullrequestreview-6110943048).
+  [#pullrequestreview-6121362717](https://github.com/leynos/rust-prover-tools/pull/266#pullrequestreview-6121362717).
 
 Each batch was implemented, gated (`make all` green), pushed and reconciled
 before the next review was requested. The PR is `MERGEABLE` and `CLEAN`, every
