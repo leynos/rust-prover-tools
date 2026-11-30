@@ -168,6 +168,18 @@ Plain-language terms used in this plan:
 
 ## Progress
 
+- [x] (2026-11-30) Review `6112954813` findings applied. The stopped-attempt
+  verdict rule in this plan now states the classifier's real behaviour. The
+  Rust literal decoder removes only tab, LF, CR and space after an escaped
+  newline. The monitor tracks its own escaping failure instead of reading
+  `sys.exception()`, and raises a cleanup failure that would otherwise be noted
+  on a supervisor cancellation. Live confirmation freezes at the first quoted
+  description unless the next line is a field, so a duplicate pretty name still
+  reports `multiple-match` while an embedded quote cannot credit prose.
+  `Diagnostics.emit` and `flush` attempt every sink and retain the first
+  ordinary failure. Focused pytest, `ruff format`/`check`, `ty check` and
+  `pylint` were run on the touched modules; the planner re-gates the branch.
+
 - [x] (2026-11-27 20:05Z) Incremental full-review candidate on `fd01bfd`. The
   review `6092727650` findings are applied: the migration guide's snapshot
   route now requires Kani 0.67.0, signal disposition validation tests
@@ -913,8 +925,11 @@ and its 12 findings in gated batches, as before.
   the harness that was actually running. The verdict half of this observation
   is superseded by the ninth assessment: live facts no longer carry a verdict,
   because description prose can contain a verdict line. Verdicts are now
-  attributed only by the finished-log parser, and a stopped attempt reports
-  `UNKNOWN`.
+  attributed from the attempt's observation, whose finished-log parser is the
+  only source that decides one. A stopped attempt preserves any verdict that
+  observation supplies, including `PASSED` or `FAILED`; it reports `UNKNOWN`
+  only when the observation supplies no verdict, which includes a log that was
+  truncated or refused.
 - Observation: the corpus contains exactly fifteen logs: `counterexample`,
   `default_unwind`, `expected_panic`, `fail_fast`, `in_place`,
   `insufficient_unwind`, `list`, `multiplication_timeout`,

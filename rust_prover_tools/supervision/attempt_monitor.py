@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses as dc
-import sys
 import typing as typ
 
 from rust_prover_tools.supervision.attempt_state import idle_seconds
@@ -114,6 +113,11 @@ class AttemptMonitor:
             if self.interrupts is None
             else asyncio.get_running_loop().create_task(self.interrupts.wait())
         )
+        # Track this monitor's own failure rather than asking `sys.exception()`:
+        # the interpreter's exception state can still name an exception the
+        # embedding caller is handling, and attaching a cleanup failure to that
+        # unrelated exception would hide it.
+        failure: BaseException | None = None
         try:
             while not done.done():
                 elapsed = max(0.0, self.clock.monotonic() - started_monotonic)
@@ -141,9 +145,19 @@ class AttemptMonitor:
                     return
                 if self._tick(running, started_at, started_monotonic):
                     return
+        except BaseException as error:
+            failure = error
+            raise
         finally:
             done.cancel()
-            await _join_cleanup(done, interrupt, sys.exception())
+            # A cancellation is the supervisor ending an attempt it owns, not
+            # a fault of this monitor. A cleaner failure must therefore be
+            # raised rather than noted on it: otherwise the cancelled monitor
+            # looks clean, the attempt reports the child's result as a success,
+            # and the failure disappears. With no cleaner failure the
+            # cancellation simply continues.
+            primary = None if isinstance(failure, asyncio.CancelledError) else failure
+            await _join_cleanup(done, interrupt, primary)
 
     def _record_interruption(self, running: RunningHarnessHandle) -> None:
         """Record and deliver an interruption stop."""
@@ -225,6 +239,11 @@ async def _join_cleanup(
     one that propagates; every cleanup failure is attached to it as a note.
     With no active failure the child waiter's failure is propagated, and the
     interrupt waiter's failure only when the child waiter succeeded.
+
+    A cancelled monitor passes no active failure, so its cleanup failure is
+    raised here as the monitor's own outcome. Raising it from the cancellation's
+    `finally` replaces the cancellation, which is what stops an attempt from
+    reporting a success whose cleanup failed.
 
     Parameters
     ----------

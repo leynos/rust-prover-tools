@@ -320,32 +320,66 @@ class Diagnostics:
             self._errors.append(error)
 
     def emit(self, record: dict[str, object]) -> DiagnosticRef | None:
-        """Write `record` to every sink and return its JSONL reference."""
+        """Write `record` to every sink and return its JSONL reference.
+
+        Each sink is attempted independently: one destination's failure must
+        not stop evidence reaching the other, which is the durable copy when
+        the human log is the one that broke. The first failure is retained for
+        the journal to report and re-raised once both sinks have been tried,
+        so a caller that already treats a sink failure as fatal still sees it.
+        Only ordinary failures are caught; cancellation and other
+        `BaseException` control flow still unwinds at once.
+        """
         from rust_prover_tools.supervision.results import DiagnosticRef
 
         start = self.jsonl.offset
         jsonl_ok = not (isinstance(self.jsonl, JsonlSink) and self.jsonl.failed)
+        first: Exception | None = None
         if jsonl_ok:
             try:
                 self.jsonl.write(record)
-            except (OSError, ValueError) as error:
-                self._remember(error)
+            except Exception as error:  # ruff: ignore[blind-except] - retained
+                first = error
                 jsonl_ok = False
         try:
             self.human.write(record)
-        except (OSError, ValueError) as error:
-            self._remember(error)
+        except Exception as error:  # ruff: ignore[blind-except] - retained
+            if first is None:
+                first = error
+        self._report(first)
         if not jsonl_ok or isinstance(self.jsonl, NullSink):
             return None
         return DiagnosticRef(sink="jsonl", offset=start)
 
     def flush(self) -> None:
-        """Flush both sinks, retaining the first destination failure."""
+        """Flush both sinks, retaining the first destination failure.
+
+        As with `emit`, a failure on one destination does not skip the other,
+        and the first failure is handled exactly as `emit` handles it.
+        """
         sinks = (self.jsonl, self.human)
         if isinstance(self.jsonl, JsonlSink) and self.jsonl.failed:
             sinks = (self.human,)
+        first: Exception | None = None
         for sink in sinks:
             try:
                 sink.flush()
-            except (OSError, ValueError) as error:
-                self._remember(error)
+            except Exception as error:  # ruff: ignore[blind-except] - retained
+                if first is None:
+                    first = error
+        self._report(first)
+
+    def _report(self, first: Exception | None) -> None:
+        """Retain one destination failure, re-raising the kinds that were.
+
+        A storage failure is delivery evidence the journal reports, so it is
+        retained rather than raised: the run's status is what the caller needs.
+        Any other ordinary failure was already fatal to the caller before the
+        remaining sinks were attempted, so it stays fatal, now that they have
+        been.
+        """
+        if first is None:
+            return
+        self._remember(first)
+        if not isinstance(first, (OSError, ValueError)):
+            raise first

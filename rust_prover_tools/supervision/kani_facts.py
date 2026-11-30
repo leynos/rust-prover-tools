@@ -103,10 +103,12 @@ class KaniLiveFacts:
     no_match_reason : str | None
         Kani's own "no harnesses matched" diagnostic, when it printed one.
     confirmed_records : tuple[str, ...]
-        The subset of `selection_records` a stopped attempt may credit. A
-        multiline description can print a field-shaped line as content, so a
-        selection read after one could be prose; it is confirmed only by the
-        authoritative parse. Empty when no unconfirmed selection was read.
+        The subset of `selection_records` a stopped attempt may credit. Kani
+        escapes nothing inside a description, so a quoted description can
+        print a field-shaped line, an embedded quotation mark, and further
+        harness output as content; a selection read after the first quoted
+        description is confirmed only by the authoritative parse. Empty when
+        no unconfirmed selection was read.
     """
 
     banner_version: str | None
@@ -152,6 +154,7 @@ class KaniFactScanner:
     _current: str | None = dc.field(default=None, init=False)
     _in_description: bool = dc.field(default=False, init=False)
     _confirmed_count: int | None = dc.field(default=None, init=False)
+    _pending_description: bool = dc.field(default=False, init=False)
 
     @property
     def facts(self) -> KaniLiveFacts:
@@ -180,6 +183,8 @@ class KaniFactScanner:
         which fails closed: an unresolved frame loses its live facts rather
         than crediting prose, and a complete log is parsed authoritatively.
         """
+        if self._pending_description and self._resolve_pending_description(text):
+            return
         if self._in_description:
             if not _closes_description(text):
                 if _is_notable(text):
@@ -201,22 +206,69 @@ class KaniFactScanner:
     def _opens_description(self, text: str) -> bool:
         """Enter a description frame when a multiline value begins.
 
-        A single-line description closes on its own line and establishes no
-        ambiguity, so only a value that opens a quotation without ending one
-        starts a frame. A frame is the one place a field-shaped line can be
-        prose, so every selection recorded before the first frame is confirmed
-        and every later one waits for the authoritative parse.
+        A value that opens a quotation without ending one can continue on the
+        next line, so it starts a frame at once. A value that appears to close
+        on its own line is not settled here: Kani escapes nothing inside a
+        description, so the closing quotation it shows can be embedded content
+        and the description can still continue. That case waits one line for
+        the field that a genuine single-line description is followed by.
+
+        Parameters
+        ----------
+        text : str
+            One line of the report stream.
+
+        Returns
+        -------
+        bool
+            `True` when the line is consumed as a description opening.
         """
         field = FIELD.match(text)
         if field is None or field["key"] != "Description":
             return False
         value = field["value"]
-        if not value.startswith('"') or _closes_inline(value):
+        if not value.startswith('"'):
             return False
-        if self._confirmed_count is None:
-            self._confirmed_count = len(self.selection_records)
+        if _closes_inline(value):
+            self._pending_description = True
+            return True
+        self._freeze_confirmation()
         self._in_description = True
         return True
+
+    def _resolve_pending_description(self, text: str) -> bool:
+        """Decide whether an apparently-closed description really ended.
+
+        A real single-line description is followed by another field such as
+        ``Location``; a description whose shown quotation is embedded content
+        is followed by further prose. Only the first is unambiguous, so only
+        then does report parsing resume without freezing confirmation.
+        Anything else is an ambiguous opening: confirmation freezes at the
+        selections already read, and this line is description content.
+
+        Parameters
+        ----------
+        text : str
+            The line following the description opening.
+
+        Returns
+        -------
+        bool
+            `True` when the line was consumed as description content.
+        """
+        self._pending_description = False
+        if FIELD.match(text) is not None:
+            return False
+        self._freeze_confirmation()
+        self._in_description = True
+        if _is_notable(text):
+            self.last_progress = text
+        return True
+
+    def _freeze_confirmation(self) -> None:
+        """Confirm every selection read so far and no later one."""
+        if self._confirmed_count is None:
+            self._confirmed_count = len(self.selection_records)
 
     def _confirmed(self) -> tuple[str, ...]:
         """Return the selections that are established without the parse."""

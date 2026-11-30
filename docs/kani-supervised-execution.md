@@ -322,6 +322,15 @@ across runs. The offset is available only when a JSONL reference was recorded:
 when JSONL is disabled, `Diagnostics` returns no reference and the report
 contains `"diagnostic": null`.
 
+The two destinations fail independently. `Diagnostics.emit` and `flush` attempt
+every sink, retain the first ordinary failure, and handle each sink's exception
+on its own, so a JSONL failure cannot stop the human job log receiving
+`run-finish`, and a human-log failure cannot stop the durable JSONL copy. A
+retained `OSError` or `ValueError` is delivery evidence the journal reports;
+any other ordinary failure is re-raised once the remaining sinks have been
+tried, and `BaseException` control flow such as cancellation still escapes
+immediately.
+
 Supervision does not echo. It borrows the child's stdout and stderr pipe ends
 through Cuprum's `StdioTarget.fd`, reads them in 64 KiB chunks on the event
 loop, and splits lines itself. The splitter caps the partial line at
@@ -589,6 +598,15 @@ nothing inside a check description, so description prose can contain a
 verdict-shaped line, and only the parser has the lookahead that decides where
 the description ended. A stopped attempt whose log did not parse therefore
 reports `UNKNOWN`.
+
+Live selection records are credited to a stopped attempt only when they were
+read before the first quoted description. Kani escapes nothing inside a
+description, so an opening whose quotation seems to close on its own line can
+be embedded content and the description can continue. Such an opening is
+resolved with one line of lookahead: a following field line means the
+description really closed and report parsing resumes, while anything else
+freezes confirmation at the selections already read. A complete log is always
+classified from its parsed blocks.
 
 ## Injected dependencies and their fallbacks
 

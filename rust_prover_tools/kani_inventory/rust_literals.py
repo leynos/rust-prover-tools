@@ -18,6 +18,9 @@ _HEX_DIGITS = 2
 _QUOTE_PAIR = 2
 _MAX_UNICODE_DIGITS = 6
 _MAX_CODE_POINT = 0x10FFFF
+#: The only whitespace Rust removes after an escaped newline. `str.isspace`
+#: also accepts U+00A0 and friends, which are literal content in a path.
+_CONTINUATION_WHITESPACE = " \t\n\r"
 _ESCAPES = {
     "\\": "\\",
     '"': '"',
@@ -87,9 +90,14 @@ def _rust_escape(text: str, index: int) -> tuple[str | None, int] | None:
 
 
 def _skip_continuation(text: str, start: int) -> int:
-    """Skip the whitespace Rust removes after an escaped newline."""
+    """Skip the whitespace Rust removes after an escaped newline.
+
+    Rust removes only tab, line feed, carriage return, and space. Any other
+    whitespace, such as U+00A0, is content and must survive, or a module path
+    that carries one names a different file.
+    """
     position = start
-    while position < len(text) and text[position].isspace():
+    while position < len(text) and text[position] in _CONTINUATION_WHITESPACE:
         position += 1
     return position
 
