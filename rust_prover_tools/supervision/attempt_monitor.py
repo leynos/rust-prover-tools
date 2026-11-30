@@ -142,12 +142,16 @@ class AttemptMonitor:
                     return
         finally:
             done.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await done
-            if interrupt is not None:
-                interrupt.cancel()
+            try:
                 with contextlib.suppress(asyncio.CancelledError):
-                    await interrupt
+                    await done
+            finally:
+                # A waiter that failed must not skip the interrupt task's
+                # cleanup; the original failure still propagates afterwards.
+                if interrupt is not None:
+                    interrupt.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await interrupt
 
     def _record_interruption(self, running: RunningHarnessHandle) -> None:
         """Record and deliver an interruption stop."""

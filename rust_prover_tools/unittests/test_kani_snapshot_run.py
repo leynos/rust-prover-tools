@@ -216,6 +216,43 @@ def test_run_refuses_unprovable_cargo_routing(
         )
 
 
+def test_a_relative_wrapper_probe_runs_from_the_proof_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The identity probe and the proof resolve a relative wrapper alike.
+
+    A relative `RUSTC_WRAPPER` is resolved by the proof against its own
+    directory. If the probe ran in the process directory, it could validate a
+    different file or fail on a missing one. The wrapper here exists only in
+    the proof directory, while the process runs elsewhere.
+    """
+    case = make_case(tmp_path)
+    install_snapshot(install_options(case), install_hooks(case))
+    proof = tmp_path / "proof"
+    (proof / "tools").mkdir(parents=True)
+    wrapper = proof / "tools" / "admit"
+    wrapper.write_text('#!/bin/sh\nexec "$@"\n', encoding="utf-8")
+    wrapper.chmod(0o755)
+    process = tmp_path / "process"
+    process.mkdir()
+    environment = {
+        "HOME": str(tmp_path),
+        "RUSTC_WRAPPER": "./tools/admit",
+    }
+
+    monkeypatch.chdir(process)
+    qualified = prepare_snapshot_proof(
+        RunOptions(pin=case.pin, cache_home=case.cache_home),
+        None,
+        context=ProofContext(cwd=proof, environment=environment),
+        validate_arguments=False,
+    )
+
+    assert qualified.cwd == proof.resolve()
+    assert qualified.environment["RUSTC_WRAPPER"] == "./tools/admit"
+
+
 def test_run_reports_correlated_process_spans(
     installed: tuple[RunOptions, InstallHooks],
     caplog: pytest.LogCaptureFixture,

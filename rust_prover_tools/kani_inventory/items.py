@@ -1,6 +1,6 @@
 """Parse one module level of masked Rust into proofs and module declarations.
 
-The parser recognises only items harness discovery needs: ``mod`` declarations,
+The parser recognizes only items harness discovery needs: ``mod`` declarations,
 inline modules, and functions selected by a Kani proof attribute. Every other
 item is skipped as a balanced unit, so a struct body, an ``impl`` block, or a
 ``macro_rules!`` body cannot leak its contents into the module level.

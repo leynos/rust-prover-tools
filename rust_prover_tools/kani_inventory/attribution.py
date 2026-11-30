@@ -23,13 +23,15 @@ if typ.TYPE_CHECKING:
     from rust_prover_tools.kani_inventory.discover import CargoPackage, CargoTarget
 
 __all__ = (
-    "test_targets",
+    "integration_test_targets",
     "verify_selected_test_targets",
     "verify_test_target_attribution",
 )
 
 
-def test_targets(packages: cabc.Sequence[CargoPackage]) -> dict[str, tuple[str, ...]]:
+def integration_test_targets(
+    packages: cabc.Sequence[CargoPackage],
+) -> dict[str, tuple[str, ...]]:
     """Return each package's integration-test target names.
 
     Parameters
@@ -109,7 +111,7 @@ def verify_test_target_attribution(
         whose test targets are not uniquely attributable.
     """
     by_identity = {harness.identity: harness for harness in live.harnesses}
-    declared = test_targets(packages)
+    declared = integration_test_targets(packages)
     # Key by kind as well as name: Cargo permits a library and a test target
     # with one name, and indexing by name alone would let whichever came last
     # in metadata answer for the other's `required-features`.

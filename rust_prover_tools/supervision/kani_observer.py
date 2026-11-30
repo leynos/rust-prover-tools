@@ -170,18 +170,30 @@ class KaniObserver:
         """Write one line to the open spool while it fits the configured budget.
 
         Once the budget is spent the spool can never be parsed, so writing
-        stops; the live facts continue under their own cap. The spool itself
-        stays open, because closing is the attempt boundary's job: a close
-        failure must not escape the output callback.
+        stops; the live facts continue under their own cap. A write failure is
+        recorded instead of escaping the output callback: `finish` reports it
+        and the affected harness is classified as an error, so one failed
+        spool does not abort the remaining harnesses. The spool itself stays
+        open, because closing is the attempt boundary's job: a close failure
+        must not escape the output callback.
         """
-        if self._log_truncated or self._spool is None:
+        if self._spool is None:
+            return
+        if self._log_truncated or self._spool_error is not None:
             return
         encoded = len(text.encode("utf-8")) + 1
         if self._written + encoded > self.max_log_bytes:
             self._log_truncated = True
             return
-        self._spool.write(text)
-        self._spool.write("\n")
+        try:
+            self._spool.write(text)
+            self._spool.write("\n")
+        except OSError as error:
+            # Leave `_written` unchanged: the bytes were not retained, and
+            # the recorded error makes the observation an error in its own
+            # right rather than a partial log that looks complete.
+            self._spool_error = f"{type(error).__name__}: {error}"
+            return
         self._written += encoded
 
     def finish(self) -> KaniObservation:

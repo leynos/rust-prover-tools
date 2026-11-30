@@ -180,12 +180,22 @@ def _validate_harness_finish(document: dict[str, object], *, subject: str) -> No
     for field in ("exit_code", "signal_number"):
         require_optional_int(document[field], subject=f"{subject}.{field}")
     require_seconds(document["duration_seconds"], subject=f"{subject}.duration_seconds")
-    for field in ("last_output", "last_progress"):
-        require_str(document[field], subject=f"{subject}.{field}", optional=True)
-    require_str(document["detail"], subject=f"{subject}.detail", optional=True)
-    if document["detail"] is None:
-        msg = f"{subject}.detail is missing"
-        raise EvidenceFormatError(msg)
+    # A decoded output line may legitimately be empty, so the last captured
+    # line is emptiable while a recognised progress line is not.
+    require_str(
+        document["last_output"],
+        subject=f"{subject}.last_output",
+        optional=True,
+        emptiable=True,
+    )
+    require_str(
+        document["last_progress"],
+        subject=f"{subject}.last_progress",
+        optional=True,
+    )
+    # The producer always writes an explanation; the empty string is its
+    # documented "no explanation", and null would make the field ambivalent.
+    require_str(document["detail"], subject=f"{subject}.detail", emptiable=True)
 
 
 def _validate_record_measurements(

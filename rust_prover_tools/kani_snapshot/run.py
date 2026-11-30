@@ -236,10 +236,14 @@ def prepare_snapshot_proof(
     # environment the proof will be launched with even if the caller's mapping
     # is an object that later changes.
     base = dict(context.environment)
+    working_directory = context.cwd.resolve()
     identity = check_active_snapshot(
         InstallOptions(pin=options.pin, cache_home=options.cache_home),
         hooks,
         environment=base,
+        # The probe must resolve a relative admission wrapper against the
+        # proof's directory, exactly as the launched proof will.
+        probe_cwd=working_directory,
     )
     layout = snapshot_layout(
         options.pin,
@@ -251,7 +255,6 @@ def prepare_snapshot_proof(
         toolchain=identity.toolchain,
         backend_version=identity.backend_version,
     )
-    working_directory = context.cwd.resolve()
     return QualifiedSnapshotProof(
         runtime=runtime,
         cwd=working_directory,

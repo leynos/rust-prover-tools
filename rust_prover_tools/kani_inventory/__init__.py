@@ -22,7 +22,7 @@ not select the identity the inventory names.
 from __future__ import annotations
 
 from rust_prover_tools.kani_inventory.attribution import (
-    test_targets,
+    integration_test_targets,
     verify_selected_test_targets,
     verify_test_target_attribution,
 )
@@ -75,6 +75,7 @@ __all__ = [
     "compose_arguments",
     "conflicting_options",
     "discover_inventory",
+    "integration_test_targets",
     "inventory_document",
     "inventory_from_document",
     "load_inventory",
@@ -82,7 +83,6 @@ __all__ = [
     "select_harnesses",
     "select_packages",
     "selections",
-    "test_targets",
     "verify_selected_test_targets",
     "verify_test_target_attribution",
     "write_inventory",

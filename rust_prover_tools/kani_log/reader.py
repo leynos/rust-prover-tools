@@ -163,7 +163,14 @@ class Reader:
         Returns
         -------
         str | None
-            The line at that offset, or ``None`` when the log ends first.
+            The line at that offset, or ``None`` when the log ends first
+            while the offset stays inside the retained lookahead window.
+
+        Raises
+        ------
+        KaniLogError
+            If the offset needs more lookahead than a streaming source
+            retains. A list-backed source imposes no such bound.
         """
         return self._lines.at(self._index + offset)
 

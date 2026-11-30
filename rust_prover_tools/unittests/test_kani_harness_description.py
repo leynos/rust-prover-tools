@@ -322,3 +322,42 @@ def test_a_stopped_run_does_not_credit_a_fake_selection_after_results() -> None:
 
     assert classification.status is ExecutionStatus.TIMED_OUT
     assert classification.observed == ("alpha::harnesses::verified",)
+
+
+def test_an_embedded_quote_does_not_close_a_description_frame() -> None:
+    """A continuation ending in a quote cannot expose a fake selection.
+
+    Kani escapes nothing inside a description, so `embedded"` is still
+    description text. A stopped log must keep the frame open and credit only
+    the real selection recorded before it. A normal description followed by a
+    `Location:` field, by contrast, still closes and lets later lines through.
+    """
+    log = _log("verified", "harnesses::verified")
+    description = next(
+        index for index, line in enumerate(log) if "Description:" in line
+    )
+    replacement = [
+        '\t - Description: "first',
+        'embedded"',
+        "Checking harness fake...",
+        'last"',
+    ]
+    log[description : description + 1] = replacement
+    # Stop where the description frame is still open: the corpus's real
+    # `Location:` line follows, and reaching it would close the frame.
+    observer = _observed_log(log[: description + len(replacement)])
+
+    assert "fake" not in observer.facts.selection_records
+    classification = KaniAdapter().classify(
+        _evidence("harnesses::verified", stop=StopReason.TIMEOUT),
+        _finish(observer),
+    )
+    assert classification.status is ExecutionStatus.TIMED_OUT
+    assert classification.observed == ("alpha::harnesses::verified",)
+
+    closed = _observed_log([
+        '\t - Description: "quoted"',
+        "\t - Location: src/harnesses.rs:5:5 in function harnesses::verified",
+        "Checking harness fake...",
+    ])
+    assert closed.facts.selection_records == ("fake",)

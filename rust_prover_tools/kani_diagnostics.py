@@ -235,8 +235,23 @@ def _human_sink(
             return NullSink()
         return HumanSink(stream, max_line_bytes=max_line_bytes)
     path.parent.mkdir(parents=True, exist_ok=True)
-    handle = stack.enter_context(path.open("a", encoding="utf-8", newline=""))
+    handle = path.open("a", encoding="utf-8", newline="")
+    stack.callback(_close_tolerating_closed_reader, handle)
     return HumanSink(handle, max_line_bytes=max_line_bytes)
+
+
+def _close_tolerating_closed_reader(handle: typ.TextIO) -> None:
+    """Close an owned human stream, tolerating a reader that went away.
+
+    `HumanSink.write` suppresses a `BrokenPipeError` from its own write and
+    flush, but closing the handle flushes the pending buffer again. When the
+    reader of `--human /dev/stdout` has closed early, Python can retain the
+    failed bytes and raise again at close; delivery failure must not replace
+    the run status the evidence describes. Any other storage failure stays
+    visible.
+    """
+    with contextlib.suppress(BrokenPipeError):
+        handle.close()
 
 
 def _jsonl_sink(

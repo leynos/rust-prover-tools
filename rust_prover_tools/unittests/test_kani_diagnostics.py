@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import contextlib
-from pathlib import Path  # ruff: ignore[typing-only-standard-library-import]
+import io
+import typing as typ
+from pathlib import Path
 
 import pytest
 
 from rust_prover_tools.kani_diagnostics import (
+    _close_tolerating_closed_reader,
     open_destinations,
     prepare_and_open_diagnostics,
     prepare_jsonl_destination,
@@ -172,5 +175,86 @@ def test_a_provided_diagnostics_still_validates_the_configured_sinks(
     with (
         pytest.raises(ValueError, match="distinct"),
         prepare_and_open_diagnostics(config, provided),
+    ):
+        pass
+
+
+class _CloseFailingStream(io.StringIO):
+    """An owned text stream whose first close replays a storage failure."""
+
+    def __init__(self, error: Exception) -> None:
+        """Remember the failure the first close must replay."""
+        super().__init__()
+        self._error = error
+
+    def close(self) -> None:
+        """Fail the way a pending flush would, then close normally."""
+        error, self._error = self._error, None
+        super().close()
+        if error is not None:
+            raise error
+
+
+def test_an_owned_human_stream_tolerates_a_closed_reader() -> None:
+    """A close-time broken pipe is delivery failure, not a run failure."""
+    handle = _CloseFailingStream(BrokenPipeError())
+
+    _close_tolerating_closed_reader(handle)
+
+
+def test_an_owned_human_stream_keeps_other_storage_failures() -> None:
+    """A close failure other than a broken pipe still reaches the caller."""
+    handle = _CloseFailingStream(OSError("the destination is full"))
+
+    with pytest.raises(OSError, match="destination is full"):
+        _close_tolerating_closed_reader(handle)
+
+
+def _open_human_path_over(
+    monkeypatch: pytest.MonkeyPatch,
+    handle: io.StringIO,
+) -> None:
+    """Make the human-path opener return `handle` instead of a real file."""
+    original = Path.open
+
+    def fake_open(self: Path, *args: object, **kwargs: object) -> typ.TextIO:
+        """Return the prepared stream for the human destination only."""
+        del args, kwargs
+        if self.name == "human.log":
+            return handle
+        return original(self)
+
+    monkeypatch.setattr(Path, "open", fake_open)
+
+
+def test_the_opener_tolerates_a_close_time_broken_pipe(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The owned human stream is closed through the tolerant helper.
+
+    A reader that closed early must not make the context manager replace the
+    run's status, so exiting the opener neither raises nor hides the reason.
+    """
+    handle = _CloseFailingStream(BrokenPipeError())
+    _open_human_path_over(monkeypatch, handle)
+    config = SupervisionConfig(sinks=DiagnosticSinks(human_path=tmp_path / "human.log"))
+
+    with prepare_and_open_diagnostics(config, None):
+        pass
+
+
+def test_the_opener_keeps_a_close_time_storage_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the delivery failure is suppressed; real storage errors surface."""
+    handle = _CloseFailingStream(OSError("the destination is full"))
+    _open_human_path_over(monkeypatch, handle)
+    config = SupervisionConfig(sinks=DiagnosticSinks(human_path=tmp_path / "human.log"))
+
+    with (
+        pytest.raises(OSError, match="destination is full"),
+        prepare_and_open_diagnostics(config, None),
     ):
         pass

@@ -88,8 +88,10 @@ def parse_kani_log_lines(
     """Read a log supplied one line at a time, without holding it all.
 
     The parser still needs a small lookahead, so the source keeps a window
-    rather than the whole log. A supervisor that spools a child's output can
-    therefore parse an arbitrarily long log in bounded memory.
+    rather than the whole log; streaming therefore bounds the buffered input,
+    not the total log size. `max_retained_bytes` separately limits the
+    cumulative input this parse reads, including lines the parser later
+    discards.
 
     Parameters
     ----------
@@ -136,11 +138,12 @@ def _physical_lines(text: str) -> list[str]:
 def _bounded_lines(
     lines: cabc.Iterable[str], max_retained_bytes: int
 ) -> cabc.Iterator[str]:
-    """Yield physical lines until the cumulative retained text would overflow.
+    """Yield physical lines until the cumulative input would overflow.
 
     The budget counts the UTF-8 bytes of every line the parse reads, plus its
-    terminator. The line that would take the total past the budget is refused
-    before it is yielded, so a caller never receives a log larger than stated.
+    terminator, including lines the parser later discards. The line that would
+    take the total past the budget is refused before it is yielded, so a
+    caller never receives a log larger than stated.
     """
     total = 0
     for line in lines:

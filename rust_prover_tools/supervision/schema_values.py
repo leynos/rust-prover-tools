@@ -114,15 +114,18 @@ def require_str(
 ) -> None:
     """Require a string, or `None` when the field is optional.
 
-    `emptiable` permits the empty string for a field whose producer can write
-    one legitimately, such as a decoded output line with no characters.
+    `optional` permits `None` and says nothing about the empty string: a
+    nullable field whose producer never writes empty text refuses `""`.
+    `emptiable` separately permits the empty string, for a field whose producer
+    can write one legitimately, such as a decoded output line with no
+    characters.
     """
     if value is None and optional:
         return
     if not isinstance(value, str):
         msg = f"{subject} is not a string"
         raise EvidenceFormatError(msg)
-    if optional or emptiable:
+    if emptiable:
         return
     if not value:
         msg = f"{subject} is an empty string"
@@ -162,9 +165,12 @@ def measurement_keys(document: object, *, subject: str) -> None:
             raise EvidenceFormatError(msg)
         return
     if keys == {"unavailable_reason"}:
-        if not isinstance(document["unavailable_reason"], str):
-            msg = f"{subject}.unavailable_reason is not a string"
-            raise EvidenceFormatError(msg)
+        # An unavailable measurement must say why: neither a value nor an
+        # explanation would leave a reader with nothing to report.
+        require_str(
+            document["unavailable_reason"],
+            subject=f"{subject}.unavailable_reason",
+        )
         return
     msg = f"{subject} is neither available nor unavailable: {sorted(keys)}"
     raise EvidenceFormatError(msg)

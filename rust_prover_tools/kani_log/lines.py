@@ -37,7 +37,27 @@ class LineSource(typ.Protocol):
     """A random-access view of log lines that need not all be in memory."""
 
     def at(self, index: int) -> str | None:
-        """Return the line at `index`, or `None` past the end."""
+        """Return the line at `index`, or `None` past the end.
+
+        Parameters
+        ----------
+        index : int
+            Zero-based line index.
+
+        Returns
+        -------
+        str | None
+            The line, or `None` when `index` is past the end and still
+            inside the retained lookahead window.
+
+        Raises
+        ------
+        KaniLogError
+            If `index` names a line before the retained window or one that
+            needs more lookahead than the source keeps. A streaming source
+            retains only the window the parser can address, so an index
+            outside it is refused rather than read.
+        """
         ...
 
     def release(self, index: int) -> None:
@@ -53,7 +73,11 @@ class ListLines:
         self._lines = list(lines)
 
     def at(self, index: int) -> str | None:
-        """Return the line at `index`, or `None` past the end."""
+        """Return the line at `index`, or `None` past the end.
+
+        The list is wholly retained, so every non-negative index is
+        addressable and no index raises `KaniLogError`.
+        """
         if index >= len(self._lines):
             return None
         return self._lines[index]
@@ -91,7 +115,20 @@ class StreamingLines:
         self._buffered_chars = 0
 
     def at(self, index: int) -> str | None:
-        """Return the line at `index`, pulling from the iterator as needed."""
+        """Return the line at `index`, pulling from the iterator as needed.
+
+        Returns
+        -------
+        str | None
+            The line, or `None` when `index` is past the end and still
+            inside the retained lookahead window.
+
+        Raises
+        ------
+        KaniLogError
+            If `index` names a released line or lies beyond the retained
+            lookahead window.
+        """
         if index < self._base:
             msg = f"line {index + 1} was released before the parser read it"
             raise KaniLogError(msg)

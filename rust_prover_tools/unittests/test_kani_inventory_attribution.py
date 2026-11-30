@@ -23,8 +23,10 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
     from pathlib import Path
 
+    from rust_prover_tools.kani_inventory.discover import CargoPackage
 
-def _live_beta() -> tuple[HarnessInventory, tuple[typ.Any, ...]]:
+
+def _live_beta() -> tuple[HarnessInventory, tuple[CargoPackage, ...]]:
     """Return the live inventory and metadata for the beta fixture package."""
     from rust_prover_tools.kani_inventory.discover import cargo_metadata
 
@@ -68,7 +70,7 @@ def test_only_packages_with_selected_test_harnesses_are_rediscovered(
         root: Path,
         packages: cabc.Iterable[str],
         *,
-        metadata: cabc.Iterable[typ.Any] | None = None,
+        metadata: cabc.Sequence[CargoPackage] | None = None,
     ) -> HarnessInventory:
         """Record the packages the attribution check thinks it needs."""
         del root, metadata

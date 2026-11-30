@@ -54,6 +54,7 @@ from rust_prover_tools.observability import operation_span
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
+    from pathlib import Path
 
     from rust_prover_tools.kani_snapshot.identity import SnapshotIdentity
 
@@ -96,6 +97,7 @@ def check_active_snapshot(
     hooks: InstallHooks | None = None,
     *,
     environment: cabc.Mapping[str, str] | None = None,
+    probe_cwd: Path | None = None,
 ) -> SnapshotIdentity:
     """Validate the active generation and prove its effective compiler.
 
@@ -115,6 +117,10 @@ def check_active_snapshot(
     environment : collections.abc.Mapping[str, str] | None
         Environment the default probe must use. Ignored when `hooks` supplies
         its own probe.
+    probe_cwd : pathlib.Path | None
+        Directory the default probe runs in. A snapshot proof passes its own
+        directory so a relative admission wrapper resolves to the same file
+        the proof will execute. Ignored when `hooks` supplies its own probe.
 
     Returns
     -------
@@ -129,15 +135,11 @@ def check_active_snapshot(
         tree check fails, or the effective compiler does not match the
         receipt and manifest.
     """
-    chosen = InstallHooks() if hooks is None else hooks
-    if environment is not None and chosen.probe is probe_host_generation:
-        # The default probe reads the host environment; bind the caller's
-        # mapping so the identities checked are the ones the proof will use.
-        # A caller-supplied custom probe is left untouched.
-        chosen = dc.replace(
-            chosen,
-            probe=functools.partial(probe_generation, environment=environment),
-        )
+    chosen = _bind_default_probe(
+        InstallHooks() if hooks is None else hooks,
+        environment,
+        probe_cwd,
+    )
     with (
         operation_span(_LOGGER, "kani.snapshot.check") as span,
         _validated_under_lock(options) as (validated, deadline),
@@ -157,6 +159,38 @@ def check_active_snapshot(
         deadline.check("effective compiler verification")
         span.finish("valid")
         return identity
+
+
+def _bind_default_probe(
+    hooks: InstallHooks,
+    environment: cabc.Mapping[str, str] | None,
+    probe_cwd: Path | None,
+) -> InstallHooks:
+    """Bind the caller's context to the host-default compiler probe.
+
+    The default probe reads the host environment and runs in the process
+    directory. The identities checked must be the ones the proof will use, and
+    a relative admission wrapper must resolve against the proof's own
+    directory, so the caller's mapping and directory are bound here. A
+    caller-supplied custom probe is left untouched.
+    """
+    if hooks.probe is not probe_host_generation:
+        return hooks
+    if environment is not None:
+        return dc.replace(
+            hooks,
+            probe=functools.partial(
+                probe_generation,
+                environment=environment,
+                cwd=probe_cwd,
+            ),
+        )
+    if probe_cwd is not None:
+        return dc.replace(
+            hooks,
+            probe=functools.partial(probe_host_generation, cwd=probe_cwd),
+        )
+    return hooks
 
 
 @contextlib.contextmanager

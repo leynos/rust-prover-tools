@@ -38,14 +38,14 @@ attributable policy stop before the runner disappears.
 List the resolved inventory before running anything:
 
 ```bash
-prover-tools kani harnesses list --repo-root . --package cuprum-native-io
+prover-tools kani harnesses list --repo-root . --package your-package
 ```
 
 Run every discovered harness against an installed qualified release:
 
 ```bash
 prover-tools kani harnesses run --repo-root . \
-  --package cuprum-native-io \
+  --package your-package \
   --installation "$HOME/.kani/kani-0.67.0" --cwd . \
   --jsonl target/kani/evidence.jsonl --report target/kani/report.json
 ```
@@ -55,8 +55,11 @@ Run through an immutable snapshot instead:
 ```bash
 prover-tools kani harnesses run --repo-root . \
   --snapshot-pin tools/kani/snapshot.toml --cache-dir .kani-snapshots \
-  --package cuprum-native-io
+  --package your-package
 ```
+
+`your-package` is a placeholder: substitute a package that exists in your
+workspace. Discovery refuses a package the workspace does not declare.
 
 The snapshot route accepts only a snapshot that reports Kani 0.67.0, because
 that release is the one registered grammar. The current snapshot recipe builds
@@ -312,7 +315,9 @@ values carry the marker, so every emitted line remains valid JSON. If even that
 cannot fit, a minimal `truncated` record states the original kind and the
 marker. Nothing retains the whole proof log. Each harness result carries a
 diagnostic reference to the absolute byte offset where that harness's JSONL
-evidence begins, including when the file is appended to across runs.
+evidence begins, including when the file is appended to across runs. The offset
+is available only when a JSONL reference was recorded: when JSONL is disabled,
+`Diagnostics` returns no reference and the report contains `"diagnostic": null`.
 
 Supervision does not echo. It borrows the child's stdout and stderr pipe ends
 through Cuprum's `StdioTarget.fd`, reads them in 64 KiB chunks on the event
@@ -345,8 +350,12 @@ historical context, not as an active limitation of this route.
 
 ### JSONL records, version 1
 
-Every record carries `"schema": 1`, a `record` kind, and a `run_id`. Harness
-records also carry `package`, `harness`, and `attempt`.
+Every record carries `"schema": 1` and a `record` kind, and every record other
+than a minimal `truncated` record also carries a `run_id`. Harness records also
+carry `package`, `harness`, and `attempt`. A `truncated` record carries a
+`marker`; it may also carry `run_id` and `original_kind`, but `fit_record`
+omits either when the configured budget cannot hold it, so a consumer must
+accept a truncated record without them.
 
 _Table 3: JSONL record kinds._
 
@@ -359,6 +368,7 @@ _Table 3: JSONL record kinds._
 | `heartbeat`      | `timestamp`, `elapsed_seconds`, `idle_seconds`, `group_rss`, `host_available`, `last_progress`                                                                                                                    |
 | `harness-finish` | `timestamp`, `status`, `stop_reason`, `exit_code`, `signal_number`, `proof_verdict`, `duration_seconds`, `peak_group_rss`, `min_host_available`, `host_total`, `cgroup`, `last_output`, `last_progress`, `detail` |
 | `run-finish`     | `timestamp`, `outcome`, `complete`, `interrupted`, `interrupt_signal`, `accounting`                                                                                                                               |
+| `truncated`      | `marker`; optionally `run_id` and `original_kind`                                                                                                                                                                 |
 
 A measurement is exactly one of `{"value": <bytes>}` or
 `{"unavailable_reason": "<why>"}`. `rust_prover_tools.supervision.decode_jsonl`
@@ -489,7 +499,7 @@ run = run_harnesses(
             installation=Path.home() / ".kani" / "kani-0.67.0",
             cwd=Path.cwd(),
         ),
-        packages=("cuprum-native-io",),
+        packages=("your-package",),
     ),
     SupervisionConfig(timeout_seconds=1200.0),
 )
@@ -506,6 +516,10 @@ harnesses, qualifies one route, runs the generic supervisor, and returns a
 `KaniHarnessRun` with the typed `report`, the `inventory`, the `selected`
 harnesses, and the `backend_version`. Async callers may use `run_supervised`
 with a `RunEnvironment` instead.
+
+A run needs at least one expected harness: `run_supervised` raises `ValueError`
+for an empty sequence, and `SupervisedRun` rejects empty expected identities,
+so an empty selection can never report a vacuous pass.
 
 An application that owns its signal policy can split the two phases.
 `qualify_harnesses(options, dependencies=None)` performs discovery, selection,

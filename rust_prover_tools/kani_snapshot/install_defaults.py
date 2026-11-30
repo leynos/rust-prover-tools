@@ -169,11 +169,13 @@ def _remaining_budget(
     return remaining
 
 
-def probe_generation(
+# pylint: disable-next=too-many-arguments
+def probe_generation(  # ruff: ignore[too-many-arguments]
     runtime: SnapshotRuntime,
     timeout_seconds: float | None = None,
     *,
     environment: cabc.Mapping[str, str],
+    cwd: Path | None = None,
     resolve_admission: AdmissionResolver = admission_chain,
 ) -> SetupEvidence:
     """Observe the installed compiler identities and toolchain link.
@@ -198,6 +200,10 @@ def probe_generation(
     environment : collections.abc.Mapping[str, str]
         Inherited environment the probe derives the child environment and the
         admission route from. `os.environ` is the production value.
+    cwd : pathlib.Path | None
+        Directory the probe runs in. A proof passes its own directory so a
+        relative admission wrapper resolves to the same file the proof will
+        execute. `None` inherits the caller's working directory.
     resolve_admission : AdmissionResolver
         Resolves the admission wrappers from `environment`. The default keeps
         the reviewed routing rule: the probe exercises the configured wrapper.
@@ -255,6 +261,7 @@ def probe_generation(
     rustc = run_checked(
         CommandSpec(
             (*chain, str(runtime.rustc), "-vV"),
+            cwd=cwd,
             env=env,
             env_mode=EnvMode.REPLACE,
             timeout_seconds=remaining_budget(),
@@ -263,6 +270,7 @@ def probe_generation(
     kani_compiler = run_checked(
         CommandSpec(
             (*chain, str(runtime.compiler), "--version"),
+            cwd=cwd,
             env=env,
             env_mode=EnvMode.REPLACE,
             timeout_seconds=remaining_budget(),
@@ -304,6 +312,8 @@ def _probe_environment(
 def probe_host_generation(
     runtime: SnapshotRuntime,
     timeout_seconds: float | None = None,
+    *,
+    cwd: Path | None = None,
 ) -> SetupEvidence:
     """Probe `runtime` against the host's own environment.
 
@@ -312,4 +322,4 @@ def probe_host_generation(
     inside `probe_generation`, lets tests prove which environment a probe
     used without patching the process environment.
     """
-    return probe_generation(runtime, timeout_seconds, environment=os.environ)
+    return probe_generation(runtime, timeout_seconds, environment=os.environ, cwd=cwd)

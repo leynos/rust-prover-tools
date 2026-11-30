@@ -316,10 +316,9 @@ def selections(
 
     Raises
     ------
-    InventoryDiscoveryError
-        Raised when no harness was selected.
     SelectionError
-        Raised when a caller argument conflicts.
+        Raised when no harness was selected, or when a caller argument
+        conflicts with the exact selection.
     """
     if not harnesses:
         msg = "no harness was selected"

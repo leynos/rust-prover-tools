@@ -2,26 +2,33 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses as dc
 import typing as typ
+
+import pytest
 
 from rust_prover_tools.supervision import (
     Diagnostics,
     ExecutionStatus,
     HarnessClassification,
     HarnessSpec,
+    LaunchResult,
     Measurement,
     MemorySink,
     OutputLine,
     RunOutcome,
+    StopReason,
     run_supervised,
 )
+from rust_prover_tools.supervision.attempt_monitor import AttemptMonitor
 from rust_prover_tools.unittests.supervision_doubles import (
     Script,
     ScriptedLauncher,
     ScriptedProbe,
     StepInterrupts,
     VirtualClock,
+    VirtualSleeper,
     spec,
 )
 from rust_prover_tools.unittests.supervision_runner_support import (
@@ -42,17 +49,22 @@ if typ.TYPE_CHECKING:
 
 
 class _InterruptingSink:
-    """A sink that fires an interrupt when the harness finishes."""
+    """A sink that fires an interrupt while a chosen record is written."""
 
-    def __init__(self, interrupts: StepInterrupts) -> None:
-        """Wrap an interrupt source and a memory sink."""
+    def __init__(
+        self,
+        interrupts: StepInterrupts,
+        trigger: str = "harness-finish",
+    ) -> None:
+        """Wrap an interrupt source and the record kind that fires it."""
         self._interrupts = interrupts
+        self._trigger = trigger
         self._records: list[dict[str, object]] = []
 
     def write(self, record: dict[str, object]) -> None:
-        """Record the payload and fire once the harness finishes."""
+        """Record the payload and fire once the trigger record is written."""
         self._records.append(record)
-        if record.get("record") == "harness-finish":
+        if record.get("record") == self._trigger:
             self._interrupts.fire(15)
 
     def flush(self) -> None:
@@ -74,6 +86,32 @@ async def test_a_late_interrupt_is_refreshed_before_finalization() -> None:
         clock,
         interrupts=interrupts,
         sinks=Diagnostics(jsonl=_InterruptingSink(interrupts)),
+    )
+
+    report = await run_supervised((spec(),), _config(), environment)
+
+    assert report.interrupted
+    assert report.interrupt_signal == 15
+    assert report.outcome is RunOutcome.INTERRUPTED
+
+
+@_async_test
+async def test_a_signal_during_the_run_finish_record_is_refreshed() -> None:
+    """A signal that lands in the closing evidence still interrupts the report.
+
+    The signal is first read before the final report is assembled. Because it
+    arrives while the `run-finish` record is written, the journal must recheck
+    it afterwards rather than return the assembled uninterrupted result.
+    """
+    clock = VirtualClock()
+    interrupts = StepInterrupts()
+    environment = _environment(
+        ScriptedLauncher(clock=clock),
+        clock,
+        interrupts=interrupts,
+        sinks=Diagnostics(
+            jsonl=_InterruptingSink(interrupts, trigger="run-finish"),
+        ),
     )
 
     report = await run_supervised((spec(),), _config(), environment)
@@ -189,3 +227,72 @@ async def test_a_heartbeat_prefers_recognised_progress_over_later_noise() -> Non
 
     heartbeats = [record for record in jsonl.records if record["record"] == "heartbeat"]
     assert heartbeats[-1]["last_progress"] == "VERIFICATION: SUCCESSFUL"
+
+
+class _FailedWaiter:
+    """A running handle whose waiter reports a relayed output failure."""
+
+    done = False
+    group_id = 4321
+    stop_reason: StopReason | None = None
+    settled_status = LaunchResult(exit_code=1)
+
+    async def wait(self) -> LaunchResult:
+        """Fail the waiter as a lost output callback would."""
+        await asyncio.sleep(0)
+        msg = "the output callback failed"
+        raise OSError(msg)
+
+    async def settle(self) -> LaunchResult:
+        """Return the status the stopped child settled with."""
+        return self.settled_status
+
+    def stop(self, reason: StopReason) -> None:
+        """Record the stop reason."""
+        self.stop_reason = reason
+
+
+class _RecordingInterrupts(StepInterrupts):
+    """An interrupt source that records whether its waiter was cancelled."""
+
+    def __init__(self) -> None:
+        """Start uncancelled, with no signal."""
+        super().__init__()
+        self.cancelled = False
+
+    async def wait(self) -> None:
+        """Wait until fired, recording the monitor's cleanup."""
+        try:
+            await super().wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+
+
+@_async_test
+async def test_a_failed_waiter_still_cancels_the_interrupt_task() -> None:
+    """A waiter failure must not skip the interrupt task's cleanup.
+
+    The monitor joins both tasks in its `finally`; an exception from `done`
+    re-raised by the join must still allow the interrupt task to be cancelled
+    and awaited before the original failure propagates.
+    """
+    clock = VirtualClock()
+    interrupts = _RecordingInterrupts()
+    monitor = AttemptMonitor(
+        spec=spec(),
+        config=_config(),
+        clock=clock,
+        probe=ScriptedProbe(),
+        sleeper=VirtualSleeper(clock),
+        diagnostics=Diagnostics(),
+        run_id="run-1",
+        interrupts=interrupts,
+        observer=lambda: None,
+        last_output_elapsed=lambda: None,
+    )
+
+    with pytest.raises(OSError, match="output callback"):
+        await monitor.run(_FailedWaiter(), clock.now(), clock.monotonic())
+
+    assert interrupts.cancelled, "the interrupt task was left unjoined"

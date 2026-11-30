@@ -61,9 +61,19 @@ async def run_supervised(
     -------
     RunReport
         The typed report with one result per expected identity.
+
+    Raises
+    ------
+    ValueError
+        Raised when `specs` is empty. A run with nothing expected would
+        otherwise report a vacuous pass.
     """
+    expected = tuple(specs)
+    if not expected:
+        msg = "run_supervised requires at least one harness spec"
+        raise ValueError(msg)
     run = SupervisedRun(
-        expected=tuple(specs),
+        expected=expected,
         config=config,
         environment=environment,
         run_id=run_id if run_id is not None else environment.policy.run_id(),

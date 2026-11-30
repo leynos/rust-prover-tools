@@ -633,7 +633,9 @@ refuses a caller argument that would override selection or output.
 Live human records go to standard output unless `--human PATH` names a file;
 the final table always goes to standard output. Versioned JSONL goes to
 `--jsonl PATH`, and the final JSON report to `--report PATH`. Errors go to
-standard error. A missing or unwritable destination is an expected error with
+standard error. A destination need not exist: the diagnostic openers create
+missing parent directories and files, and the report writer creates its parent
+directory. An inaccessible or unwritable destination is an expected error with
 exit status one.
 
 Exit status is a report property, not a process-status guess:

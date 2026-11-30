@@ -179,15 +179,49 @@ def test_a_hard_link_alias_is_refused_by_the_cli_adapter(tmp_path: Path) -> None
 
 def test_stdout_is_checked_even_when_human_has_a_path(
     tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The final table still writes to standard output."""
+    """The final table still writes to standard output.
+
+    Supplying `--human` must not make the CLI skip the standard-output check
+    for `--jsonl`. The invocation must be refused before execution starts, so
+    the human destination is never opened.
+    """
     path = tmp_path / "evidence.jsonl"
     path.touch()
+    human = tmp_path / "human.log"
+
+    def prepared(options: KaniHarnessRunOptions) -> KaniHarnessPreparation:
+        """Reach the stdout check without qualifying a real installation."""
+        del options
+        return typ.cast("KaniHarnessPreparation", object())
+
+    monkeypatch.setattr(
+        "rust_prover_tools.kani_harness_cli.qualify_harnesses", prepared
+    )
+
     with path.open("a", encoding="utf-8") as handle:
         monkeypatch.setattr(sys, "stdout", handle)
-        with pytest.raises(ValueError, match="standard output"):
-            require_stdout_free(path, "--jsonl")
+        status = app([
+            "kani",
+            "harnesses",
+            "run",
+            "--installation",
+            str(tmp_path / "kani"),
+            "--cwd",
+            str(tmp_path),
+            "--inventory",
+            str(inventory_file(tmp_path)),
+            "--human",
+            str(human),
+            "--jsonl",
+            str(path),
+        ])
+
+    assert status == 1
+    assert "standard output" in capsys.readouterr().err
+    assert not human.exists(), "a rejected run opened the human destination"
 
 
 class _PipedStdout:

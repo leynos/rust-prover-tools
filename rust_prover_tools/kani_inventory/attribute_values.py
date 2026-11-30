@@ -96,9 +96,9 @@ def attribute_name(content: str) -> tuple[str, str]:
 
 
 def attribute_spelling(content: str) -> str:
-    """Return one attribute's whole spelling, normalised and raw-insensitive.
+    """Return one attribute's whole spelling, normalized and raw-insensitive.
 
-    Comparing this against ``cfg(kani)`` recognises the activation in any
+    Comparing this against ``cfg(kani)`` recognizes the activation in any
     equivalent spelling, including ``r#cfg(kani)``, ``cfg(r#kani)`` and one
     that carries a masked comment. A raw prefix is stripped only from a simple
     ``cfg`` predicate, so a feature predicate or string value keeps its exact

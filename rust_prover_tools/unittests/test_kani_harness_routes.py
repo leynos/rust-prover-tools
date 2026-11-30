@@ -366,15 +366,19 @@ def test_the_default_snapshot_probe_uses_the_supplied_environment(
     class _ProbeSeenError(Exception):
         """Stop the check once the probe has recorded its environment."""
 
+    seen_cwd: list[Path | None] = []
+
     def recording(
         runtime: object,
         timeout_seconds: float | None = None,
         *,
         environment: cabc.Mapping[str, str],
+        cwd: Path | None = None,
     ) -> object:
-        """Record the probe's environment and stop the check."""
+        """Record the probe's context and stop the check."""
         del runtime, timeout_seconds
         seen.append(dict(environment))
+        seen_cwd.append(cwd)
         raise _ProbeSeenError
 
     monkeypatch.setattr(snapshot_check, "probe_generation", recording)
@@ -395,6 +399,7 @@ def test_the_default_snapshot_probe_uses_the_supplied_environment(
 
     assert seen
     assert seen[0]["RUSTC_WRAPPER"] == "supplied-wrapper"
+    assert seen_cwd == [tmp_path.resolve()]
 
 
 def test_the_snapshot_route_uses_only_the_supplied_environment(

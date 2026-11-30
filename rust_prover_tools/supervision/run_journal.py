@@ -122,25 +122,22 @@ class RunJournal:
         ledger: RunLedger,
         started_at: dt.datetime,
         expected: cabc.Sequence[HarnessSpec],
-        signum: int | None,
+        signum_of: cabc.Callable[[], int | None],
     ) -> RunReport:
-        """Build, emit, and optionally write the run's final report."""
+        """Build, emit, and optionally write the run's final report.
+
+        The interruption signal is read twice: once to assemble the report,
+        and once after the closing evidence has been written. A signal that
+        arrives while the `run-finish` record or the report is being written
+        therefore still publishes and returns an interrupted report, while a
+        run that receives no signal keeps its assembled result.
+        """
+        signum = signum_of()
         if signum is not None:
             ledger.interrupted = True
             ledger.interrupt_signal = signum
         ledger.finished_at = self.clock.now()
-        report = assemble_report(
-            ReportInput(
-                expected=tuple(expected),
-                results=tuple(ledger.results),
-                executed=tuple(ledger.executed),
-                interrupted=ledger.interrupted,
-                interrupt_signal=ledger.interrupt_signal,
-                run_id=self.run_id,
-                started_at=started_at,
-                finished_at=ledger.finished_at,
-            )
-        )
+        report = self._assemble(ledger, started_at, expected)
         diagnostic_error = ledger.diagnostic_error or self.diagnostics.error
         try:
             self.diagnostics.emit(
@@ -160,9 +157,37 @@ class RunJournal:
         if diagnostic_error is None:
             diagnostic_error = self.diagnostics.error
         self._write_report(report)
+        latest = signum_of()
+        if latest is not None and latest != signum:
+            # A signal that landed while the closing evidence was written
+            # changes what the run means, so publish the corrected report.
+            ledger.interrupted = True
+            ledger.interrupt_signal = latest
+            report = self._assemble(ledger, started_at, expected)
+            self._write_report(report)
         if diagnostic_error is not None:
             raise diagnostic_error
         return report
+
+    def _assemble(
+        self,
+        ledger: RunLedger,
+        started_at: dt.datetime,
+        expected: cabc.Sequence[HarnessSpec],
+    ) -> RunReport:
+        """Assemble the typed report from the ledger's current facts."""
+        return assemble_report(
+            ReportInput(
+                expected=tuple(expected),
+                results=tuple(ledger.results),
+                executed=tuple(ledger.executed),
+                interrupted=ledger.interrupted,
+                interrupt_signal=ledger.interrupt_signal,
+                run_id=self.run_id,
+                started_at=started_at,
+                finished_at=typ.cast("dt.datetime", ledger.finished_at),
+            )
+        )
 
     def _write_report(self, report: RunReport) -> None:
         """Write the JSON report when a destination is configured."""

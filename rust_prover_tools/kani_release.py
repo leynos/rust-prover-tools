@@ -282,8 +282,13 @@ def _checked_identity(
     expected: str,
     tool: str,
 ) -> None:
-    """Query a selected tool without masking nonzero status or identity drift."""
-    result = run_command(CommandSpec(argv, cwd=spec.cwd, env=spec.env))
+    """Query a selected tool without masking nonzero status or identity drift.
+
+    The probe is derived from the qualified base rather than rebuilt, so its
+    working directory, environment, and environment mode are exactly those the
+    proof command will use.
+    """
+    result = run_command(dc.replace(spec, argv=argv))
     if result.exit_code != 0:
         raise CommandFailedError(argv[0], result.exit_code, result.stderr)
     actual = result.stdout.strip()
@@ -297,9 +302,7 @@ def _checked_identity(
 
 def _checked_verifier(spec: CommandSpec, profile: KaniReleaseProfile) -> None:
     """Accept only the qualified driver's complete version response."""
-    version = run_command(
-        CommandSpec((spec.argv[0], "kani", "--version"), cwd=spec.cwd, env=spec.env)
-    )
+    version = run_command(dc.replace(spec, argv=(spec.argv[0], "kani", "--version")))
     if version.exit_code != 0:
         raise CommandFailedError(spec.argv[0], version.exit_code, version.stderr)
     output = (version.stdout + version.stderr).strip()

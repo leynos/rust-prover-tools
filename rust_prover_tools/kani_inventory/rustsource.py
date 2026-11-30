@@ -131,7 +131,7 @@ def collect_proofs(
     # Keep the crate root's lexical path for module lookup: resolving a
     # symlinked root would move `mod child;` beside the link target instead of
     # beside the link, as `_walk_file` resolves only for reading and cycles.
-    # `absolute()` keeps `..` rather than normalising it: with a directory
+    # `absolute()` keeps `..` rather than normalizing it: with a directory
     # symlink, `/repo/alias/../lib.rs` designates `/repo/nested/lib.rs`, and
     # collapsing it to `/repo/lib.rs` would inventory the wrong crate.
     lexical_root = root_file if root_file.is_absolute() else root_file.absolute()

@@ -91,6 +91,16 @@ class SupervisedRun:
     environment: RunEnvironment
     run_id: str = dc.field(default_factory=new_run_id)
 
+    def __post_init__(self) -> None:
+        """Refuse a run with no expected identity.
+
+        The sequence entry point checks this too, but direct construction is
+        public, and an empty run would otherwise report a vacuous pass.
+        """
+        if not self.expected:
+            msg = "a supervised run needs at least one expected harness"
+            raise ValueError(msg)
+
     async def execute(self) -> RunReport:
         """Run every expected harness and return the typed report.
 
@@ -283,5 +293,5 @@ class SupervisedRun:
             ledger,
             started_at,
             self.expected,
-            self._signum(),
+            self._signum,
         )

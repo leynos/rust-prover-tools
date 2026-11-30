@@ -232,8 +232,19 @@ def _validate_results(results: object) -> None:
             result["duration_seconds"],
             subject=f"result {index}.duration_seconds",
         )
-        for field in ("last_output", "last_progress"):
-            require_str(result[field], subject=f"result {index}.{field}", optional=True)
+        # A decoded output line may legitimately be empty, so the last
+        # captured line is emptiable while a recognised progress line is not.
+        require_str(
+            result["last_output"],
+            subject=f"result {index}.last_output",
+            optional=True,
+            emptiable=True,
+        )
+        require_str(
+            result["last_progress"],
+            subject=f"result {index}.last_progress",
+            optional=True,
+        )
         # `detail` is always written by the producer: an empty string is a
         # legitimate "no explanation", but null would make it ambivalent.
         require_str(

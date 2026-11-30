@@ -19,16 +19,12 @@ import typing as typ
 from functools import partial
 
 from rust_prover_tools import kani_release
-from rust_prover_tools.errors import CommandFailedError, ProverToolError
 from rust_prover_tools.kani_exec_routing import admission_chain
 from rust_prover_tools.kani_release import KaniExecOptions, prepare_kani_command
 from rust_prover_tools.kani_release_config import checked_resolve
 from rust_prover_tools.kani_release_events import StageEvent
 from rust_prover_tools.kani_release_events import observe_stage as _emit_stage
-from rust_prover_tools.kani_release_profile import (
-    KaniReleaseProfile,
-    select_release_profile,
-)
+from rust_prover_tools.kani_release_profile import select_release_profile
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -40,7 +36,6 @@ _LOGGER = logging.getLogger(__name__)
 
 __all__ = (
     "QualifiedKaniCommand",
-    "exec_kani",
     "qualify_kani_command",
     "qualify_kani_installation",
 )
@@ -199,23 +194,26 @@ def _qualify(
         )
     profile = select_release_profile(root)
     chain = admission_chain(environment)
-    for stage, relative in (
-        ("rustc_identity", "toolchain/bin/rustc"),
-        ("compiler_identity", "bin/kani-compiler"),
+    # The release module owns the one identity-probe implementation; this
+    # route reuses it so both entry points report the same mismatch evidence.
+    for stage, relative, tool in (
+        ("rustc_identity", "toolchain/bin/rustc", "rustc"),
+        ("compiler_identity", "bin/kani-compiler", "compiler"),
     ):
         _observe_stage(
             stage,
             partial(
-                _checked_identity,
+                kani_release._checked_identity,
                 spec,
                 (*chain, str(root / relative), "--version"),
                 profile.rustc_identity,
+                tool,
             ),
             release=profile.version,
         )
     _observe_stage(
         "verifier_identity",
-        partial(_checked_verifier, spec, profile),
+        partial(kani_release._checked_verifier, spec, profile),
         release=profile.version,
     )
     return QualifiedKaniCommand(
@@ -226,64 +224,3 @@ def _qualify(
         chain=chain,
         release=profile.version,
     )
-
-
-def _checked_identity(spec: CommandSpec, argv: tuple[str, ...], expected: str) -> None:
-    """Query a selected tool without masking nonzero status or identity drift."""
-    # Derive the probe from the qualified base so cwd, environment, and the
-    # environment mode are exactly those the proof command will use.
-    result = kani_release.run_command(dc.replace(spec, argv=argv))
-    if result.exit_code != 0:
-        raise CommandFailedError(argv[0], result.exit_code, result.stderr)
-    if result.stdout.strip() != expected:
-        msg = (
-            "Kani selected binary identity does not match the qualified "
-            "release metadata"
-        )
-        raise ProverToolError(msg)
-
-
-def _checked_verifier(spec: CommandSpec, profile: KaniReleaseProfile) -> None:
-    """Accept only the qualified stable driver's complete version response."""
-    version = kani_release.run_command(
-        dc.replace(spec, argv=(spec.argv[0], "kani", "--version"))
-    )
-    if version.exit_code != 0:
-        raise CommandFailedError(spec.argv[0], version.exit_code, version.stderr)
-    if (version.stdout + version.stderr).strip() not in profile.verifier_identities:
-        msg = (
-            "Kani selected verifier identity is outside the qualified "
-            f"{profile.version} release"
-        )
-        raise ProverToolError(msg)
-
-
-def exec_kani(options: KaniExecOptions, environment: cabc.Mapping[str, str]) -> int:
-    """Validate identities and stream a legacy release invocation through Cuprum.
-
-    Parameters
-    ----------
-    options : KaniExecOptions
-        Explicit release and proof invocation.
-    environment : Mapping[str, str]
-        Injected inherited environment, including admission wrappers.
-
-    Returns
-    -------
-    int
-        Child status, including negative signal status, without success masking.
-
-    Raises
-    ------
-    ProverToolError
-        The release identity or verification route could not be qualified.
-    CommandFailedError
-        An identity query failed before proof execution.
-    """
-    qualified = qualify_kani_command(options, environment)
-    return _observe_stage(
-        "proof",
-        partial(kani_release.run_command, dc.replace(qualified.spec, echo=True)),
-        release=qualified.release,
-        status_of=lambda result: result.exit_code,
-    ).exit_code

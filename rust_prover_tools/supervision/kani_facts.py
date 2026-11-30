@@ -40,16 +40,16 @@ class _Candidate:
 
 
 def _closes_description(text: str) -> bool:
-    """Whether a line ends a quoted description.
+    """Whether a line closes a quoted description.
 
-    Kani closes the quotation on its own line and follows it with a field such
-    as ``Location``. A results marker or a check-shaped line, by contrast, can
-    be description text: Kani escapes nothing, so ``RESULTS:`` followed by
-    ``Checking harness ...`` can be prose. Neither closes the frame here.
-    A complete log is parsed authoritatively; a stopped log that never reaches
-    a closing line loses its live selection rather than crediting prose.
+    Kani escapes nothing inside a description, so a continuation line that
+    ends in a quotation mark is still description text; only a field line
+    such as ``Location`` closes the frame. A results marker or a check-shaped
+    line can likewise be prose and does not close it. A complete log is parsed
+    authoritatively; a stopped log that never reaches a field line loses its
+    live selection rather than crediting prose.
     """
-    return FIELD.match(text) is not None or text.rstrip().endswith('"')
+    return FIELD.match(text) is not None
 
 
 def _is_notable(text: str) -> bool:
@@ -139,12 +139,12 @@ class KaniFactScanner:
         nothing inside them, so description content can contain a line that
         looks like a banner, a selection, a verdict, or the closing quote
         itself. The scanner therefore keeps the frame open from a
-        ``Description`` field until the quotation closes or a field such as
-        ``Location`` follows. A results marker or a check-shaped line can be
-        description content, so neither ends the frame. Everything between is
-        description content and is never recorded, which fails closed: an
-        unresolved frame loses its live facts rather than crediting prose, and
-        a complete log is parsed authoritatively.
+        ``Description`` field until a field line such as ``Location`` follows.
+        A results marker, a check-shaped line, or a continuation ending in a
+        quotation mark can be description content, so none ends the frame.
+        Everything between is description content and is never recorded,
+        which fails closed: an unresolved frame loses its live facts rather
+        than crediting prose, and a complete log is parsed authoritatively.
         """
         if self._in_description:
             if not _closes_description(text):
@@ -152,10 +152,6 @@ class KaniFactScanner:
                     self.last_progress = text
                 return
             self._in_description = False
-            # The closing line ends the description; it is never a candidate
-            # in its own right, so a quoted value cannot credit a selection.
-            if not FIELD.match(text):
-                return
         if self._opens_description(text):
             return
         candidate = self._candidate(text)
