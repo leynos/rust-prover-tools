@@ -324,6 +324,47 @@ def test_a_stopped_run_does_not_credit_a_fake_selection_after_results() -> None:
     assert classification.observed == ("alpha::harnesses::verified",)
 
 
+def test_a_field_shaped_description_line_cannot_confirm_a_selection() -> None:
+    """A stopped log does not credit a selection read after a field-shaped line.
+
+    The embedded ``Location`` matches the field grammar, so the live scanner
+    resumes report parsing after it. The following ``Checking harness fake...``
+    is nevertheless description prose, so it stays unconfirmed and only the
+    selection read before the description is credited.
+    """
+    log = _log("verified", "harnesses::verified")
+    description = next(
+        index for index, line in enumerate(log) if "Description:" in line
+    )
+    replacement = [
+        '\t - Description: "first',
+        "\t - Location: src/lib.rs:1",
+        "Checking harness fake...",
+        'last"',
+    ]
+    log[description : description + 1] = replacement
+    observer = _observed_log(log[: description + len(replacement)])
+
+    assert observer.facts.selection_records == (
+        "harnesses::verified",
+        "fake",
+    )
+    assert observer.facts.confirmed_records == ("harnesses::verified",)
+
+    classification = KaniAdapter().classify(
+        _evidence(
+            "harnesses::verified",
+            stop=StopReason.TIMEOUT,
+            exit_code=None,
+            detail="timed out",
+        ),
+        _finish(observer),
+    )
+
+    assert classification.status is ExecutionStatus.TIMED_OUT
+    assert classification.observed == ("alpha::harnesses::verified",)
+
+
 def test_an_embedded_quote_does_not_close_a_description_frame() -> None:
     """A continuation ending in a quote cannot expose a fake selection.
 

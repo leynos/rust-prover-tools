@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses as dc
+import sys
 import typing as typ
 
 from rust_prover_tools.supervision.attempt_state import idle_seconds
@@ -142,16 +143,7 @@ class AttemptMonitor:
                     return
         finally:
             done.cancel()
-            try:
-                with contextlib.suppress(asyncio.CancelledError):
-                    await done
-            finally:
-                # A waiter that failed must not skip the interrupt task's
-                # cleanup; the original failure still propagates afterwards.
-                if interrupt is not None:
-                    interrupt.cancel()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await interrupt
+            await _join_cleanup(done, interrupt, sys.exception())
 
     def _record_interruption(self, running: RunningHarnessHandle) -> None:
         """Record and deliver an interruption stop."""
@@ -219,3 +211,58 @@ class AttemptMonitor:
         self.stop_detail = verdict.detail
         running.stop(verdict.reason)
         return True
+
+
+async def _join_cleanup(
+    done: asyncio.Task[typ.Any],
+    interrupt: asyncio.Task[typ.Any] | None,
+    active: BaseException | None,
+) -> None:
+    """Join both cleanup tasks, retaining the first failure they raise.
+
+    Both joins always run, so a failing child waiter cannot skip the interrupt
+    task's own cleanup. A failure already active when cleanup starts stays the
+    one that propagates; every cleanup failure is attached to it as a note.
+    With no active failure the child waiter's failure is propagated, and the
+    interrupt waiter's failure only when the child waiter succeeded.
+
+    Parameters
+    ----------
+    done : asyncio.Task[typing.Any]
+        Child waiter, cancelled here.
+    interrupt : asyncio.Task[typing.Any] | None
+        Interrupt waiter, cancelled here, when one was installed.
+    active : BaseException | None
+        The failure already propagating out of the monitor, if any.
+
+    Raises
+    ------
+    BaseException
+        The first cleanup failure, when no failure was already active.
+    """
+    waiter_error = await _cancelled_failure(done)
+    interrupt_error = None if interrupt is None else await _cancelled_failure(interrupt)
+    if active is not None:
+        for error in (waiter_error, interrupt_error):
+            if error is not None:
+                active.add_note(f"joining the monitor's waiters also failed: {error}")
+        return
+    if waiter_error is not None:
+        if interrupt_error is not None:
+            waiter_error.add_note(
+                f"joining the interrupt waiter also failed: {interrupt_error}"
+            )
+        raise waiter_error
+    if interrupt_error is not None:
+        raise interrupt_error
+
+
+async def _cancelled_failure(task: asyncio.Task[typ.Any]) -> BaseException | None:
+    """Cancel and join one task, returning a failure other than cancellation."""
+    task.cancel()
+    try:
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    except BaseException as error:  # ruff: ignore[blind-except] - retained
+        return error
+    return None

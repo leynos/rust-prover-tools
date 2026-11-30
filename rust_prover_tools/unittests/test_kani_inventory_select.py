@@ -279,6 +279,25 @@ def test_a_forbidden_short_option_inside_a_cluster_is_refused(
 
 
 @pytest.mark.parametrize(
+    ("argument", "expected"),
+    [
+        # A joined value ends the cluster, so the next argument is scanned.
+        (("-vpbeta", "--harness", "other"), ("-vpbeta", "--harness")),
+        # A value supplied in the next token must not swallow it.
+        (("-vp", "beta", "--harness", "other"), ("-vp", "--harness")),
+        (("-pbeta", "--harness", "other"), ("-pbeta", "--harness")),
+        (("-p", "beta", "--harness", "other"), ("-p", "--harness")),
+    ],
+)
+def test_a_clustered_short_option_scans_the_argument_after_its_value(
+    argument: tuple[str, ...],
+    expected: tuple[str, ...],
+) -> None:
+    """The scan resumes after a joined or separate value, reporting every conflict."""
+    assert conflicting_options(argument, KANI_067) == expected
+
+
+@pytest.mark.parametrize(
     "argument",
     [("-Ffeature",), ("-Zunstable-options",)],
 )

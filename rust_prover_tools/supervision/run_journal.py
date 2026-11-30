@@ -139,6 +139,10 @@ class RunJournal:
         ledger.finished_at = self.clock.now()
         report = self._assemble(ledger, started_at, expected)
         diagnostic_error = ledger.diagnostic_error or self.diagnostics.error
+        # The report destination is independent of the live sinks. A sink may
+        # raise anything, so every failure is retained here and the report is
+        # published before the first evidence failure is re-raised.
+        retained: Exception | None = None
         try:
             self.diagnostics.emit(
                 run_finish_record(
@@ -148,14 +152,8 @@ class RunJournal:
                 )
             )
             self.diagnostics.flush()
-        except (OSError, ValueError) as error:
-            # The report destination is independent of the live sinks. Publish
-            # the completed report first, then surface the first evidence
-            # failure, whether it happened during the run or at finalization.
-            if diagnostic_error is None:
-                diagnostic_error = error
-        if diagnostic_error is None:
-            diagnostic_error = self.diagnostics.error
+        except Exception as error:  # ruff: ignore[blind-except] - retained
+            retained = error
         self._write_report(report)
         latest = signum_of()
         if latest is not None and latest != signum:
@@ -165,8 +163,9 @@ class RunJournal:
             ledger.interrupt_signal = latest
             report = self._assemble(ledger, started_at, expected)
             self._write_report(report)
-        if diagnostic_error is not None:
-            raise diagnostic_error
+        failure = diagnostic_error or self.diagnostics.error or retained
+        if failure is not None:
+            raise failure
         return report
 
     def _assemble(

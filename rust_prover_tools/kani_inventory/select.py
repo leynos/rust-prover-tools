@@ -225,14 +225,18 @@ def _match_short_cluster(
 
 
 def _is_joined(argument: str, option: ForbiddenOption) -> bool:
-    """Whether the argument supplies the option's value in the same token."""
+    """Whether the argument supplies the option's value in the same token.
+
+    A short option may sit anywhere in a cluster: ``-vpbeta`` spells ``-v``
+    then ``-p beta``. The value is joined only when characters follow that
+    option, so ``-vp`` still takes its value from the next token.
+    """
     if argument.startswith(option.long + "="):
         return True
-    return (
-        option.short is not None
-        and argument.startswith(option.short)
-        and (len(argument) > len(option.short))
-    )
+    if option.short is None or argument.startswith("--"):
+        return False
+    position = argument.find(option.short[1], 1)
+    return 0 < position < len(argument) - 1
 
 
 def compose_arguments(

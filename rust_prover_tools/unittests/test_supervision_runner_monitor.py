@@ -296,3 +296,119 @@ async def test_a_failed_waiter_still_cancels_the_interrupt_task() -> None:
         await monitor.run(_FailedWaiter(), clock.now(), clock.monotonic())
 
     assert interrupts.cancelled, "the interrupt task was left unjoined"
+
+
+class _BothWaitersFail:
+    """A handle whose child wait and whose interrupt wait both fail."""
+
+    done = False
+    group_id = 4322
+    stop_reason: StopReason | None = None
+    settled_status = LaunchResult(exit_code=1)
+
+    async def wait(self) -> LaunchResult:
+        """Fail as the monitor's own child waiter would."""
+        await asyncio.sleep(0)
+        msg = "the child waiter failed"
+        raise OSError(msg)
+
+    async def settle(self) -> LaunchResult:
+        """Return the status the stopped child settled with."""
+        return self.settled_status
+
+    def stop(self, reason: StopReason) -> None:
+        """Record the stop reason."""
+        self.stop_reason = reason
+
+
+class _FailingInterrupts(StepInterrupts):
+    """An interrupt source whose waiter fails once cancelled."""
+
+    def __init__(self) -> None:
+        """Start uncancelled, with no signal."""
+        super().__init__()
+        self.cancelled = False
+
+    async def wait(self) -> None:
+        """Fail when the monitor's cleanup cancels this waiter."""
+        try:
+            await super().wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            msg = "the interrupt waiter failed"
+            raise OSError(msg) from None
+
+
+@_async_test
+async def test_the_child_waiter_failure_stays_primary_over_an_interrupt_failure() -> (
+    None
+):
+    """Both cleanup joins run, and the first failure is the one raised.
+
+    The child waiter's failure is why the monitor ended; the interrupt waiter's
+    failure during cleanup is attached as a note rather than replacing it.
+    """
+    clock = VirtualClock()
+    interrupts = _FailingInterrupts()
+    monitor = AttemptMonitor(
+        spec=spec(),
+        config=_config(),
+        clock=clock,
+        probe=ScriptedProbe(),
+        sleeper=VirtualSleeper(clock),
+        diagnostics=Diagnostics(),
+        run_id="run-1",
+        interrupts=interrupts,
+        observer=lambda: None,
+        last_output_elapsed=lambda: None,
+    )
+
+    with pytest.raises(OSError, match="the child waiter failed") as raised:
+        await monitor.run(_BothWaitersFail(), clock.now(), clock.monotonic())
+
+    assert interrupts.cancelled, "the interrupt task was left unjoined"
+    assert any(
+        "interrupt waiter failed" in note
+        for note in getattr(raised.value, "__notes__", ())
+    )
+
+
+class _FailingSleeper:
+    """A sleeper that fails on its first wait, as a cancelled timer might."""
+
+    async def sleep(self, seconds: float) -> None:
+        """Fail after yielding once, with the waiter also failing."""
+        del seconds
+        await asyncio.sleep(0)
+        msg = "the sleeper failed"
+        raise RuntimeError(msg)
+
+
+@_async_test
+async def test_the_sleeper_failure_stays_primary_over_a_waiter_failure() -> None:
+    """An active monitor failure is retained across both cleanup joins.
+
+    The sleeper fails while the child waiter also fails; joining the waiter
+    must attach its failure as a note rather than replacing the reason the
+    monitor ended.
+    """
+    clock = VirtualClock()
+    monitor = AttemptMonitor(
+        spec=spec(),
+        config=_config(),
+        clock=clock,
+        probe=ScriptedProbe(),
+        sleeper=_FailingSleeper(),
+        diagnostics=Diagnostics(),
+        run_id="run-1",
+        interrupts=None,
+        observer=lambda: None,
+        last_output_elapsed=lambda: None,
+    )
+
+    with pytest.raises(RuntimeError, match="the sleeper failed") as raised:
+        await monitor.run(_BothWaitersFail(), clock.now(), clock.monotonic())
+
+    assert any(
+        "child waiter failed" in note for note in getattr(raised.value, "__notes__", ())
+    )

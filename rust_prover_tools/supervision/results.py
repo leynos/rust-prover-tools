@@ -33,6 +33,7 @@ __all__ = (
     "InventoryDrift",
     "RunOutcome",
     "RunReport",
+    "unclassified",
 )
 
 
@@ -88,6 +89,27 @@ class HarnessClassification:
     detail: str = ""
     last_progress: str | None = None
     observed: tuple[str, ...] | None = None
+
+
+def unclassified(detail: str) -> HarnessClassification:
+    """Return the classification of an attempt whose adapter did not classify.
+
+    Parameters
+    ----------
+    detail : str
+        Bounded explanation naming why classification failed.
+
+    Returns
+    -------
+    HarnessClassification
+        An `ERROR` status with an `UNKNOWN` proof verdict, so settled
+        execution evidence is still reportable when classification raises.
+    """
+    return HarnessClassification(
+        status=ExecutionStatus.ERROR,
+        proof_verdict=ProofVerdict.UNKNOWN,
+        detail=detail,
+    )
 
 
 @dc.dataclass(frozen=True, slots=True)

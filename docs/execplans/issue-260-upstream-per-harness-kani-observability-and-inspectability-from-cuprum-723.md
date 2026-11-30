@@ -853,10 +853,11 @@ gated before the next was requested.
 
 ## Convergence assessment at handoff
 
-Full review `6108840261` (2026-11-30T08:23:16Z) posts **20 new actionable
-comments** against head `d11605a`, whose gates are green (3,675 passed, 27
-skipped) and whose previous review round was closed. Its body is saved at
-`/tmp/rpt-266-review-6108840261.md`.
+Full review `6108840261` (2026-11-30T08:23:16Z) posted **20 actionable
+comments** against head `d11605a`, whose gates were green (3,675 passed, 27
+skipped) and whose previous review round was closed; all twenty were then
+closed at `dc9fef3`. The review is recorded at
+[#pullrequestreview-6108840261](https://github.com/leynos/rust-prover-tools/pull/266#pullrequestreview-6108840261).
 
 The full-review sequence is non-convergent on this branch. Every batch below
 was implemented, gated (`make all` green), pushed and reconciled before the
@@ -869,7 +870,8 @@ non-empty set:
 - `6108840261`: 20 new findings — all closed at `dc9fef3`, gated at 3,690
   passed and 27 skipped.
 - `6110943048` (2026-11-30T11:00:16Z): 12 new findings on that green head,
-  saved at `/tmp/rpt-266-review-6110943048.md`.
+  recorded in review
+  [#pullrequestreview-6110943048](https://github.com/leynos/rust-prover-tools/pull/266#pullrequestreview-6110943048).
 
 Each batch was implemented, gated (`make all` green), pushed and reconciled
 before the next review was requested. The PR is `MERGEABLE` and `CLEAN`, every
@@ -878,8 +880,9 @@ check passes, and the only merge input outstanding is CodeRabbit's
 branch cannot reach the requested equilibrium by further remediation under this
 review pattern.
 
-Resume by working `/tmp/rpt-266-review-6108840261.md` in gated batches, as
-before.
+Resume by working review
+[#pullrequestreview-6110943048](https://github.com/leynos/rust-prover-tools/pull/266#pullrequestreview-6110943048)
+and its 12 findings in gated batches, as before.
 
 ## Surprises & discoveries
 
@@ -901,13 +904,17 @@ before.
   Evidence: `scripts/docs_validation/kani_log/reader.py` and `extract.py` at
   commit `9dd6e3c`. Impact: the shared parser can be driven by a streaming line
   source, which is how supervision parses a spooled log without holding it.
-- Observation: the reader records refusals and raises at `finish` rather
-  than raising on the first bad line. This keeps the selection record and the
-  verdict of a proof that was stopped mid-report available to the supervisor
-  while still failing a complete call closed. Evidence: the supervision
-  observer records `selection_records` and `verdicts` from the same grammar the
+- Historical observation, since superseded: the reader records refusals and
+  raises at `finish` rather than raising on the first bad line. This keeps the
+  selection record of a proof that was stopped mid-report available to the
+  supervisor while still failing a complete call closed. Evidence: the
+  supervision observer records `selection_records` from the same grammar the
   shared parser uses. Impact: the classifier can attribute an interruption to
-  the harness that was actually running.
+  the harness that was actually running. The verdict half of this observation
+  is superseded by the ninth assessment: live facts no longer carry a verdict,
+  because description prose can contain a verdict line. Verdicts are now
+  attributed only by the finished-log parser, and a stopped attempt reports
+  `UNKNOWN`.
 - Observation: the corpus contains exactly fifteen logs: `counterexample`,
   `default_unwind`, `expected_panic`, `fail_fast`, `in_place`,
   `insufficient_unwind`, `list`, `multiplication_timeout`,

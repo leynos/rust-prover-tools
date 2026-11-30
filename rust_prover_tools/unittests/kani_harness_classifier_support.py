@@ -195,7 +195,11 @@ def _live_facts(
     selections: tuple[str, ...] = (),
     verdicts: tuple[tuple[str, str], ...] = (),
 ) -> KaniLiveFacts:
-    """Return synthetic live facts, including verdicts the observer never records."""
+    """Return synthetic live facts, including verdicts the observer never records.
+
+    The supplied selections are confirmed: synthetic facts describe what a
+    parse established, so no multiline-description ambiguity applies to them.
+    """
     return KaniLiveFacts(
         banner_version=None,
         selection_records=selections,
@@ -203,4 +207,5 @@ def _live_facts(
         last_progress=None,
         completed=False,
         no_match_reason=None,
+        confirmed_records=selections,
     )

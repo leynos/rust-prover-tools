@@ -63,19 +63,24 @@ async def _case_callback_failure(tmp_path: Path) -> None:
         max_line_bytes=8 * 1024,
     )
     running = launcher.start(spec(), build, refuse)
-    await record_group(tmp_path, tmp_path / "child.pid")
+    pid_path = tmp_path / "child.pid"
+    await record_group(tmp_path, pid_path)
     try:
         with pytest.raises(OSError, match="the spool is full"):
             await asyncio.wait_for(running.wait(), timeout=SETTLE_SECONDS)
+        # The launcher reported its callback failure after reaping the child.
+        # This must be checked before the fallback cleanup below, or a launcher
+        # that leaks the child on a callback failure would still pass.
+        pid = int(pid_path.read_text(encoding="utf-8"))
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
     finally:
         # A timed-out wait must not leave the blocking child running; the
-        # cleanup join is bounded so the test fails rather than hangs.
+        # cleanup join is bounded so the test fails rather than hangs. It runs
+        # even when the assertion above failed, so the child is still reaped.
         running.stop(StopReason.INTERRUPTED)
         with contextlib.suppress(OSError, asyncio.CancelledError):
             await settle_within(running)
-    pid = int((tmp_path / "child.pid").read_text(encoding="utf-8"))
-    with pytest.raises(ProcessLookupError):
-        os.kill(pid, 0)
 
     assert delivered == ["first"]
 

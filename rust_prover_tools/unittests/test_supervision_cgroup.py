@@ -307,3 +307,61 @@ def test_an_escaped_mount_root_matching_the_membership_is_resolved(
 
     assert discovered.path == str(job)
     assert reader.read(discovered.path).current.value == 4096
+
+
+@pytest.mark.parametrize("mount_root", ["/", "/job.scope"])
+def test_a_membership_suffix_that_escapes_the_mount_is_unavailable(
+    tmp_path: Path,
+    mount_root: str,
+) -> None:
+    """A `..` suffix cannot read outside the cgroup superblock.
+
+    Linux can report ``0::/../other`` after a process moves outside its cgroup
+    namespace root. Joining that to the mount would read an unrelated host
+    path, so the membership is reported unavailable instead, whether the mount
+    root is ``/`` or a sub-tree.
+    """
+    membership = tmp_path / "self-cgroup"
+    membership.write_text("0::/../other\n", encoding="utf-8")
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text(
+        f"36 24 0:32 {mount_root} /host/cgroup rw - cgroup2 cgroup2 rw\n",
+        encoding="utf-8",
+    )
+    reader = CgroupV2Reader(self_cgroup=membership, mountinfo=mountinfo)
+
+    discovered = reader.discover()
+
+    assert discovered.path is None
+    assert discovered.unavailable_reason is not None
+
+
+def test_an_escaping_suffix_is_unavailable_on_the_mountinfo_fallback(
+    tmp_path: Path,
+) -> None:
+    """The unreadable-mountinfo fallback refuses an escaping suffix too."""
+    membership = tmp_path / "self-cgroup"
+    membership.write_text("0::/../other\n", encoding="utf-8")
+    reader = CgroupV2Reader(
+        self_cgroup=membership,
+        mountinfo=tmp_path / "missing-mountinfo",
+        root=tmp_path / "fallback",
+    )
+
+    assert reader.discover().path is None
+
+
+def test_exact_root_membership_still_resolves(tmp_path: Path) -> None:
+    """The escape guard leaves both exact-root and child membership intact."""
+    exact = tmp_path / "self-cgroup"
+    exact.write_text("0::/job.scope\n", encoding="utf-8")
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text(
+        "36 24 0:32 /job.scope /host/cgroup rw - cgroup2 cgroup2 rw\n",
+        encoding="utf-8",
+    )
+    reader = CgroupV2Reader(
+        root=tmp_path / "override", self_cgroup=exact, mountinfo=mountinfo
+    )
+
+    assert reader.discover().path == str(tmp_path / "override")

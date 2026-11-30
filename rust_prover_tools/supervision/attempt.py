@@ -34,6 +34,7 @@ from rust_prover_tools.supervision.attempt_state import (
     elapsed_since,
     join_reporting_cancellation,
     raise_after_cleanup,
+    release_observer,
     resolved_reason,
     settle_retaining_error,
     stopped_result,
@@ -49,6 +50,7 @@ from rust_prover_tools.supervision.models import (
     ResourceSample,
     StopReason,
 )
+from rust_prover_tools.supervision.results import unclassified
 
 if typ.TYPE_CHECKING:
     import datetime as dt
@@ -190,30 +192,29 @@ class AttemptSupervisor:
             # `classify` no longer owns the spool, so the boundary that opened
             # the observer releases it. `failure` is the exception escaping
             # `run`, if any, so cleanup never has to infer it.
-            self._release_observer(failure)
+            release_observer(self._observer, failure)
 
     def _classify(self, evidence: AttemptEvidence) -> HarnessClassification:
-        """Finish the observer and classify the attempt from its observation."""
-        observation = typ.cast("LineObserver[typ.Any]", self._observer).finish()
-        return self.adapter.classify(evidence, observation)
+        """Finish the observer and classify the attempt from its observation.
 
-    def _release_observer(self, failure: BaseException | None) -> None:
-        """Close the observer, preserving any failure already unwinding.
+        A classification failure must not erase what the attempt executed: the
+        settled evidence is recorded with an error result and an `UNKNOWN`
+        proof verdict before the failure propagates to the caller.
 
-        A close failure while a cancellation or monitor fault is propagating
-        is attached to `failure` as a note rather than raised, so the original
-        failure remains the one the caller sees. On an otherwise successful
-        attempt the same failure propagates: losing the evidence file is a
-        real error, not a benign cleanup detail.
+        Raises
+        ------
+        BaseException
+            Whatever `observer.finish()` or `adapter.classify()` raised.
         """
-        if self._observer is None:
-            return
         try:
-            self._observer.close()
-        except Exception as error:
-            if failure is None:
-                raise
-            failure.add_note(f"closing the verifier log spool also failed: {error}")
+            observation = typ.cast("LineObserver[typ.Any]", self._observer).finish()
+            return self.adapter.classify(evidence, observation)
+        except BaseException:
+            self._completed = (
+                evidence,
+                unclassified("classification failed; the attempt still ran"),
+            )
+            raise
 
     @property
     def attempt(self) -> tuple[AttemptEvidence, HarnessClassification] | None:
@@ -234,14 +235,7 @@ class AttemptSupervisor:
 
     @property
     def interrupted(self) -> tuple[AttemptEvidence, HarnessClassification] | None:
-        """The evidence of an attempt a cancellation stopped, when one exists.
-
-        Returns
-        -------
-        tuple[AttemptEvidence, HarnessClassification] | None
-            The stopped attempt's evidence and its classification, or `None`
-            when the attempt did not end in cancellation.
-        """
+        """The evidence of an attempt a cancellation stopped, when one exists."""
         return self._interrupted
 
     async def _drive(  # ruff: ignore[complex-structure] - the waiter guard is one branch

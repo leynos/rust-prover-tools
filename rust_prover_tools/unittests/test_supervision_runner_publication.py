@@ -392,3 +392,56 @@ async def _monitor_fault_with_unreadable_spool_scenario(tmp_path: Path) -> None:
     validate_report_document(document)
     results = typ.cast("list[dict[str, object]]", document["results"])
     assert results[0]["status"] == "interrupted"
+
+
+class _FailOnRunFinishWithRuntimeError:
+    """A JSONL sink raising a non-`OSError` failure on the closing record."""
+
+    @property
+    def offset(self) -> int:
+        """Report no bytes, because this sink stores nothing."""
+        return 0
+
+    def write(self, record: dict[str, object]) -> None:
+        """Refuse the closing record with a runtime failure."""
+        if record.get("record") == "run-finish":
+            msg = "the sink broke unexpectedly"
+            raise RuntimeError(msg)
+
+    def flush(self) -> None:
+        """Do nothing; writes fail synchronously."""
+
+
+def test_a_runtime_sink_failure_still_publishes_the_report(
+    tmp_path: Path,
+) -> None:
+    """A sink exception outside `OSError`/`ValueError` cannot skip the report.
+
+    `Diagnostics.emit` does not convert arbitrary sink exceptions, and the
+    `Sink` protocol does not restrict them, so a runtime failure while closing
+    evidence must still publish the report and then re-raise.
+    """
+    asyncio.run(_runtime_sink_failure_scenario(tmp_path))
+
+
+async def _runtime_sink_failure_scenario(tmp_path: Path) -> None:
+    """Run one passing harness whose sink raises a runtime failure."""
+    clock = VirtualClock()
+    environment = _environment(
+        ScriptedLauncher(script=Script(exit_code=0)),
+        clock,
+        sinks=Diagnostics(human=NullSink(), jsonl=_FailOnRunFinishWithRuntimeError()),
+    )
+    report_path = tmp_path / "report.json"
+    config = dc.replace(
+        _config(timeout_seconds=10.0),
+        sinks=DiagnosticSinks(report_path=report_path),
+    )
+
+    with pytest.raises(RuntimeError, match="broke unexpectedly"):
+        await run_supervised((spec(),), config, environment)
+
+    document = json.loads(report_path.read_text(encoding="utf-8"))
+    validate_report_document(document)
+    results = typ.cast("list[dict[str, object]]", document["results"])
+    assert results[0]["status"] == "passed"

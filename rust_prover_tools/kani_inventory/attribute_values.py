@@ -10,9 +10,9 @@ unexpanded predicate as code.
 from __future__ import annotations
 
 import re
-import string
 
 from rust_prover_tools.kani_inventory.models import InventoryDiscoveryError
+from rust_prover_tools.kani_inventory.rust_literals import decode_string_literal
 
 __all__ = (
     "DEPTH_DELTAS",
@@ -42,20 +42,7 @@ PROOF_ATTRIBUTES = frozenset({
 })
 _RAW_STRING = re.compile(r'r(?P<hashes>#*)"(?P<body>.*?)"(?P=hashes)', re.DOTALL)
 _CFG_RAW_PREDICATE = re.compile(r"\(r#(?P<identifier>[^\W\d]\w*)\)")
-_HEX_DIGITS = 2
 _MIN_CFG_ATTR_PARTS = 2
-_QUOTE_PAIR = 2
-_MAX_UNICODE_DIGITS = 6
-_MAX_CODE_POINT = 0x10FFFF
-_ESCAPES = {
-    "\\": "\\",
-    '"': '"',
-    "'": "'",
-    "n": "\n",
-    "r": "\r",
-    "t": "\t",
-    "0": "\0",
-}
 
 
 def normalise(content: str) -> str:
@@ -186,83 +173,7 @@ def path_value(content: str) -> str | None:
     _, separator, value = _strip_comments(content).partition("=")
     if not separator:
         return None
-    literal = value.strip()
-    raw = _RAW_STRING.fullmatch(literal)
-    if raw is not None:
-        return raw["body"]
-    if len(literal) >= _QUOTE_PAIR and literal[0] == literal[-1] == '"':
-        return _unescape_rust(literal[1:-1])
-    return None
-
-
-def _unescape_rust(text: str) -> str | None:
-    """Decode the escapes a Rust string literal permits, or return `None`."""
-    decoded: list[str] = []
-    index = 0
-    while index < len(text):
-        if text[index] != "\\":
-            decoded.append(text[index])
-            index += 1
-            continue
-        step = _rust_escape(text, index)
-        if step is None:
-            return None
-        value, index = step
-        if value is not None:
-            decoded.append(value)
-    return "".join(decoded)
-
-
-def _rust_escape(text: str, index: int) -> tuple[str | None, int] | None:
-    """Decode one escape at `index`, or return `None` when unsupported."""
-    if index + 1 >= len(text):
-        return None
-    escape = text[index + 1]
-    if escape in _ESCAPES:
-        return _ESCAPES[escape], index + 2
-    if escape == "x":
-        return _hex_escape(text, index + 2)
-    if escape == "u":
-        return _unicode_escape(text, index + 2)
-    if escape == "\n":
-        return None, _skip_continuation(text, index + 2)
-    return None
-
-
-def _skip_continuation(text: str, start: int) -> int:
-    """Skip the whitespace Rust removes after an escaped newline."""
-    position = start
-    while position < len(text) and text[position].isspace():
-        position += 1
-    return position
-
-
-def _hex_escape(text: str, start: int) -> tuple[str, int] | None:
-    r"""Decode ``\xNN`` beginning at `start`."""
-    digits = text[start : start + _HEX_DIGITS]
-    if len(digits) != _HEX_DIGITS:
-        return None
-    if not all(char in string.hexdigits for char in digits):
-        return None
-    return chr(int(digits, 16)), start + _HEX_DIGITS
-
-
-def _unicode_escape(text: str, start: int) -> tuple[str, int] | None:
-    r"""Decode ``\u{...}`` beginning at `start`."""
-    if not text.startswith("{", start):
-        return None
-    close = text.find("}", start + 1)
-    if close < 0:
-        return None
-    digits = text[start + 1 : close].replace("_", "")
-    if not digits or len(digits) > _MAX_UNICODE_DIGITS:
-        return None
-    if not all(char in string.hexdigits for char in digits):
-        return None
-    value = int(digits, 16)
-    if value > _MAX_CODE_POINT:
-        return None
-    return chr(value), close + 1
+    return decode_string_literal(value.strip())
 
 
 def inner_gates(masked: str) -> bool:
@@ -284,13 +195,39 @@ def inner_gates(masked: str) -> bool:
 def cfg_attr_facts(
     masked: str,
     original: str,
+    *,
+    outer: bool = False,
 ) -> tuple[list[str], bool, str | None] | None:
-    """Return nested proof facts, conditionality, and an active path."""
+    """Return nested proof facts, conditionality, and an active path.
+
+    Parameters
+    ----------
+    masked : str
+        Attribute text with comments and literals blanked.
+    original : str
+        The same attribute text as written, used for literal values.
+    outer : bool
+        Whether this attribute applies to a real item. An outer attribute
+        refuses a nested ``path`` whose value is not a literal, matching the
+        direct ``#[path]`` form; an inner attribute keeps its lenient result.
+
+    Returns
+    -------
+    tuple[list[str], bool, str | None] | None
+        Nested proof attributes, conditionality, and an active path, or `None`
+        when the text is not one ``cfg_attr``.
+
+    Raises
+    ------
+    InventoryDiscoveryError
+        Raised for an outer ``cfg_attr`` whose nested ``path`` is not a
+        supported literal, or whose conditional ``path`` cannot be resolved.
+    """
     parsed = _parse_cfg_attr(masked, original)
     if parsed is None:
         return None
     predicate, pairs = parsed
-    return _fold_cfg_facts(predicate, pairs)
+    return _fold_cfg_facts(predicate, pairs, outer=outer)
 
 
 def _parse_cfg_attr(
@@ -324,6 +261,8 @@ def _parse_cfg_attr(
 def _fold_cfg_facts(
     predicate: str,
     pairs: list[tuple[str, str]],
+    *,
+    outer: bool = False,
 ) -> tuple[list[str], bool, str | None] | None:
     """Combine nested attribute facts under one predicate.
 
@@ -332,12 +271,16 @@ def _fold_cfg_facts(
     wraps only a lint attribute such as ``allow(dead_code)`` therefore leaves
     the proof unconditional; one that wraps ``cfg(...)`` or a proof attribute
     makes it conditional.
+
+    ``outer`` is set for an attribute on a real item, whose nested ``path``
+    must be a literal like the direct form. Inner attributes stay lenient
+    because ``inner_gates`` passes masked text, where a literal is blanked.
     """
     proofs: list[str] = []
     gating = False
     path: str | None = None
     for masked_part, original_part in pairs:
-        nested = _nested_cfg_attr_facts(masked_part, original_part)
+        nested = _nested_cfg_attr_facts(masked_part, original_part, outer=outer)
         if nested is None:
             return None
         if nested[2] is not None:
@@ -361,15 +304,28 @@ def _fold_cfg_facts(
 def _nested_cfg_attr_facts(
     masked: str,
     original: str,
+    *,
+    outer: bool = False,
 ) -> tuple[list[str], bool, str | None] | None:
     """Return the facts one attribute inside a ``cfg_attr`` contributes."""
     nested_name, _ = attribute_name(masked)
     if nested_name == "cfg_attr":
-        return cfg_attr_facts(masked, original)
+        return cfg_attr_facts(masked, original, outer=outer)
     if nested_name in PROOF_ATTRIBUTES:
         return [nested_name], False, None
     if nested_name == "path":
-        return [], False, path_value(original)
+        value = path_value(original)
+        if value is None and outer:
+            # The direct `#[path]` form refuses a non-literal here, and an
+            # outer `cfg_attr` must not silently fall back to the default
+            # module file instead. Inner attributes keep the lenient result:
+            # their text arrives masked, so every literal reads as absent.
+            msg = (
+                "the #[path] attribute "
+                f"{original.strip()!r} is not a supported string literal"
+            )
+            raise InventoryDiscoveryError(msg)
+        return [], False, value
     if nested_name == "cfg" and attribute_spelling(masked) != "cfg(kani)":
         return [], True, None
     return [], False, None

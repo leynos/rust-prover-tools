@@ -319,6 +319,29 @@ def test_a_conditional_path_is_refused(tmp_path: Path) -> None:
         collect_proofs(root, tmp_path)
 
 
+def test_a_non_literal_nested_path_is_refused(tmp_path: Path) -> None:
+    """An outer `cfg_attr` refuses a non-literal path like the direct form."""
+    root = write_lib(
+        tmp_path,
+        '#[cfg_attr(kani, path = b"alternate.rs")]\nmod proofs;\n',
+    )
+
+    with pytest.raises(InventoryDiscoveryError, match="string literal"):
+        collect_proofs(root, tmp_path)
+
+
+def test_an_inner_cfg_attr_path_is_not_refused_or_applied(
+    tmp_path: Path,
+) -> None:
+    """An inner `cfg_attr` path is ignored: its text arrives masked."""
+    root = write_lib(
+        tmp_path,
+        '#![cfg_attr(kani, path = b"alternate.rs")]\n#[kani::proof]\nfn h() {}\n',
+    )
+
+    assert [proof.pretty_name for proof in collect_proofs(root, tmp_path)] == ["h"]
+
+
 def test_a_raw_path_followed_by_a_comment_is_accepted(tmp_path: Path) -> None:
     """The raw literal ends at its own delimiter, not a later quote."""
     root = write_lib(

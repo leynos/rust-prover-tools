@@ -201,3 +201,19 @@ def test_the_retained_text_budget_is_enforced() -> None:
     with pytest.raises(KaniLogError) as caught:
         parse_kani_log(log, max_retained_bytes=budget - 1)
     assert "retained budget" in caught.value.reason
+
+
+def test_unencodable_log_text_is_refused_as_a_kani_log_error() -> None:
+    """A lone surrogate reaches the documented `KaniLogError`, not `ValueError`.
+
+    A caller that decodes its input with `surrogateescape` can pass text that
+    cannot be measured in UTF-8, and that fact is documented as a parse
+    refusal, not as an encoding exception.
+    """
+    lone_surrogate = "\udcff"
+
+    with pytest.raises(KaniLogError) as caught:
+        parse_kani_log_lines(iter((_BANNER, lone_surrogate)))
+
+    assert "cannot be encoded as UTF-8" in caught.value.reason
+    assert isinstance(caught.value.__cause__, UnicodeEncodeError)

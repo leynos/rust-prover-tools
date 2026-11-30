@@ -68,6 +68,17 @@ class TaskCancellations:
 
     @staticmethod
     def cancelling() -> int:
-        """Return how many cancellations the running task has absorbed."""
+        """Return how many cancellations the running task has absorbed.
+
+        The count includes cancellations the task has already been asked to
+        deliver but not yet observed, so an attempt's before-and-after samples
+        show a request that arrived and was consumed during its own work.
+
+        Returns
+        -------
+        int
+            The running task's cancellation count, or zero when no task is
+            running (for example, at module import).
+        """
         task = asyncio.current_task()
         return 0 if task is None else task.cancelling()

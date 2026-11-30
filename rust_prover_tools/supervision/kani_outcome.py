@@ -40,12 +40,17 @@ class Observed:
 
 
 def observe(evidence: AttemptEvidence, facts: KaniLiveFacts) -> Observed:
-    """Return every fact the attempt produced, independent of its status."""
+    """Return every fact the attempt produced, independent of its status.
+
+    Only confirmed live selections are credited. A selection read after a
+    multiline description may be prose, so only the authoritative parse can
+    establish it, and this fallback must not name it.
+    """
     return Observed(
         verdict=observed_verdict(evidence, facts),
         progress=facts.last_progress,
         identities=tuple(
-            f"{evidence.spec.package}::{name}" for name in facts.selection_records
+            f"{evidence.spec.package}::{name}" for name in facts.confirmed_records
         ),
     )
 

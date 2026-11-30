@@ -94,6 +94,18 @@ class KaniAdapter:
     def observer(self, spec: HarnessSpec) -> KaniObserver:
         """Return a fresh observer for one attempt.
 
+        Parameters
+        ----------
+        spec : HarnessSpec
+            Identity to observe. It is accepted for the adapter protocol and
+            is not consulted: one observer serves any identity.
+
+        Returns
+        -------
+        KaniObserver
+            An observer with its own spool for this attempt, closed by the
+            attempt boundary that owns it.
+
         Raises
         ------
         UnsupportedKaniGrammarError
@@ -118,6 +130,20 @@ class KaniAdapter:
         The observation is the immutable result of the attempt's observer:
         this method only reads it, so it never parses the log or owns the
         spool.
+
+        Parameters
+        ----------
+        evidence : AttemptEvidence
+            Termination and resource evidence the attempt collected.
+        observation : KaniObservation
+            The immutable facts and parsed log the observer settled with.
+
+        Returns
+        -------
+        HarnessClassification
+            The status, proof verdict, detail, and observed identities the
+            documented precedence selects. Nothing is raised: every refusal is
+            reported as an `ERROR` classification with its reason.
         """
         observed = _observed_with_verdict(evidence, observation)
         stopped = _stop_status(evidence, observed)
@@ -254,12 +280,14 @@ def _selection_status(
 
     The parsed log is authoritative when it exists: a description may print a
     ``Checking harness`` line as content, and only the parser tracks those
-    frames. The live facts are the fallback for a log that could not be parsed.
+    frames. The live facts are the fallback for a log that could not be parsed,
+    and only their confirmed records are credited: a selection read after a
+    multiline description could be prose the parser would have kept inside it.
     """
     records = (
         tuple(block.name for block in log.blocks)
         if log is not None and log.blocks
-        else facts.selection_records
+        else facts.confirmed_records
     )
     expected = evidence.spec.harness
     matching = [name for name in records if name == expected]

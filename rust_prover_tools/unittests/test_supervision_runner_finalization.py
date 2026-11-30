@@ -26,6 +26,9 @@ from rust_prover_tools.unittests.supervision_doubles import (
     spec,
 )
 from rust_prover_tools.unittests.supervision_runner_support import (
+    NullObserver,
+)
+from rust_prover_tools.unittests.supervision_runner_support import (
     async_test as _async_test,
 )
 from rust_prover_tools.unittests.supervision_runner_support import (
@@ -43,6 +46,8 @@ if typ.TYPE_CHECKING:
     from pathlib import Path
 
     from rust_prover_tools.supervision import (
+        AttemptEvidence,
+        HarnessClassification,
         RunReport,
     )
 
@@ -365,3 +370,62 @@ async def _cancellation_with_failing_close_scenario(tmp_path: Path) -> None:
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+class _UnclassifiableAdapter:
+    """An adapter whose classification always fails after the child settles."""
+
+    def observer(self, spec: HarnessSpec) -> NullObserver:
+        """Return a null observer, which this adapter ignores."""
+        del spec
+        return NullObserver()
+
+    def classify(
+        self,
+        evidence: AttemptEvidence,
+        observation: object,
+    ) -> HarnessClassification:
+        """Fail classification, as a broken adapter would."""
+        del evidence, observation
+        msg = "the adapter could not classify"
+        raise RuntimeError(msg)
+
+
+def test_a_classification_failure_retains_the_settled_evidence(
+    tmp_path: Path,
+) -> None:
+    """A classification fault still publishes the attempt's timing evidence."""
+    asyncio.run(_classification_failure_scenario(tmp_path))
+
+
+async def _classification_failure_scenario(tmp_path: Path) -> None:
+    """Fail classification and inspect the published report and records."""
+    clock = VirtualClock()
+    jsonl = MemorySink()
+    report_path = tmp_path / "report.json"
+    config = dc.replace(
+        _config(timeout_seconds=10.0),
+        sinks=DiagnosticSinks(report_path=report_path),
+    )
+    environment = _environment(
+        ScriptedLauncher(script=Script(exit_code=0)),
+        clock,
+        sinks=Diagnostics(jsonl=jsonl),
+        adapter=_UnclassifiableAdapter(),
+    )
+
+    with pytest.raises(RuntimeError, match="could not classify"):
+        await run_supervised((spec(),), config, environment)
+
+    finish = next(
+        record for record in jsonl.records if record["record"] == "harness-finish"
+    )
+    assert finish["status"] == "error"
+    assert finish["proof_verdict"] == "unknown"
+    assert finish["duration_seconds"] is not None
+    document = json.loads(report_path.read_text(encoding="utf-8"))
+    validate_report_document(document)
+    results = typ.cast("list[dict[str, object]]", document["results"])
+    assert results[0]["status"] == "error"
+    assert results[0]["proof_verdict"] == "unknown"
+    assert results[0]["executed"] is True

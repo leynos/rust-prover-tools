@@ -132,7 +132,7 @@ class _AttributeFacts:
 
     def _record_cfg_attr(self, masked: str, original: str) -> None:
         """Record the proof, condition, and path facts inside ``cfg_attr``."""
-        nested = cfg_attr_facts(masked, original)
+        nested = cfg_attr_facts(masked, original, outer=True)
         if nested is None:
             return
         proofs, conditional, path = nested

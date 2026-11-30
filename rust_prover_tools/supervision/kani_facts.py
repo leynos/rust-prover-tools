@@ -48,6 +48,11 @@ def _closes_description(text: str) -> bool:
     line can likewise be prose and does not close it. A complete log is parsed
     authoritatively; a stopped log that never reaches a field line loses its
     live selection rather than crediting prose.
+
+    A field-shaped line is enough to *end* the run of prose, but not enough to
+    *confirm* a selection, because a description can print one. The scanner
+    keeps any selection it reads after such a close unconfirmed until a later
+    boundary the parser would also accept.
     """
     return FIELD.match(text) is not None
 
@@ -55,6 +60,27 @@ def _closes_description(text: str) -> bool:
 def _is_notable(text: str) -> bool:
     """Whether a non-report line is worth remembering as progress."""
     return bool(text.strip()) and not text.startswith(NOISE_PREFIXES)
+
+
+def _closes_inline(value: str) -> bool:
+    """Whether a quoted description value ends on its own line.
+
+    Kani escapes nothing inside a description, so the closing quote is the
+    last character of the value whenever the description is single-line. A
+    value starting with a quote and not ending with one continues on the next
+    line.
+
+    Parameters
+    ----------
+    value : str
+        Field value, beginning with the opening quotation.
+
+    Returns
+    -------
+    bool
+        `True` when the value ends with an unescaped closing quotation.
+    """
+    return len(value) > 1 and value.endswith('"')
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -76,6 +102,11 @@ class KaniLiveFacts:
         Whether the log declared a completed run or an inventory.
     no_match_reason : str | None
         Kani's own "no harnesses matched" diagnostic, when it printed one.
+    confirmed_records : tuple[str, ...]
+        The subset of `selection_records` a stopped attempt may credit. A
+        multiline description can print a field-shaped line as content, so a
+        selection read after one could be prose; it is confirmed only by the
+        authoritative parse. Empty when no unconfirmed selection was read.
     """
 
     banner_version: str | None
@@ -84,6 +115,7 @@ class KaniLiveFacts:
     last_progress: str | None
     completed: bool
     no_match_reason: str | None
+    confirmed_records: tuple[str, ...] = ()
 
 
 @dc.dataclass(slots=True)
@@ -119,6 +151,7 @@ class KaniFactScanner:
     facts_truncated: bool = False
     _current: str | None = dc.field(default=None, init=False)
     _in_description: bool = dc.field(default=False, init=False)
+    _confirmed_count: int | None = dc.field(default=None, init=False)
 
     @property
     def facts(self) -> KaniLiveFacts:
@@ -130,6 +163,7 @@ class KaniFactScanner:
             last_progress=self.last_progress,
             completed=self.completed,
             no_match_reason=self.no_match_reason,
+            confirmed_records=self._confirmed(),
         )
 
     def observe(self, text: str) -> None:
@@ -151,6 +185,9 @@ class KaniFactScanner:
                 if _is_notable(text):
                     self.last_progress = text
                 return
+            # The closing line is field-shaped, but a description can print a
+            # field-shaped line as content, so this boundary alone does not
+            # establish that what follows is report code.
             self._in_description = False
         if self._opens_description(text):
             return
@@ -162,14 +199,30 @@ class KaniFactScanner:
             self.last_progress = text
 
     def _opens_description(self, text: str) -> bool:
-        """Enter a description frame when a field value begins a quotation."""
+        """Enter a description frame when a multiline value begins.
+
+        A single-line description closes on its own line and establishes no
+        ambiguity, so only a value that opens a quotation without ending one
+        starts a frame. A frame is the one place a field-shaped line can be
+        prose, so every selection recorded before the first frame is confirmed
+        and every later one waits for the authoritative parse.
+        """
         field = FIELD.match(text)
         if field is None or field["key"] != "Description":
             return False
-        if not field["value"].startswith('"'):
+        value = field["value"]
+        if not value.startswith('"') or _closes_inline(value):
             return False
+        if self._confirmed_count is None:
+            self._confirmed_count = len(self.selection_records)
         self._in_description = True
         return True
+
+    def _confirmed(self) -> tuple[str, ...]:
+        """Return the selections that are established without the parse."""
+        if self._confirmed_count is None:
+            return tuple(self.selection_records)
+        return tuple(self.selection_records[: self._confirmed_count])
 
     @staticmethod
     def _candidate(text: str) -> _Candidate | None:

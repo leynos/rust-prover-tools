@@ -312,12 +312,15 @@ an explicit truncation marker. A JSONL record that exceeds the budget is not
 cut mid-JSON: its free-text values are shortened until the serialized object
 fits, identifiers, timestamps and measurements are preserved, and the shortened
 values carry the marker, so every emitted line remains valid JSON. If even that
-cannot fit, a minimal `truncated` record states the original kind and the
-marker. Nothing retains the whole proof log. Each harness result carries a
-diagnostic reference to the absolute byte offset where that harness's JSONL
-evidence begins, including when the file is appended to across runs. The offset
-is available only when a JSONL reference was recorded: when JSONL is disabled,
-`Diagnostics` returns no reference and the report contains `"diagnostic": null`.
+cannot fit, a minimal `truncated` record carries the marker. That record also
+carries the original kind when the budget holds it, but `fit_record` omits the
+original kind when the configured budget is too small, so a consumer must
+accept a truncated record without it. Nothing retains the whole proof log. Each
+harness result carries a diagnostic reference to the absolute byte offset where
+that harness's JSONL evidence begins, including when the file is appended to
+across runs. The offset is available only when a JSONL reference was recorded:
+when JSONL is disabled, `Diagnostics` returns no reference and the report
+contains `"diagnostic": null`.
 
 Supervision does not echo. It borrows the child's stdout and stderr pipe ends
 through Cuprum's `StdioTarget.fd`, reads them in 64 KiB chunks on the event

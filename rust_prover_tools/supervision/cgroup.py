@@ -98,11 +98,17 @@ class CgroupV2Reader:
         mounts = _cgroup2_mounts(
             self.mountinfo if self.mountinfo is not None else _mountinfo_path()
         )
+        # A membership suffix that climbs out of the mount would read a path
+        # outside the cgroup superblock, so it is unavailable however the base
+        # is chosen. This covers the fallback below and every mount root.
+        relative = _safe_child(membership.lstrip("/"))
+        if relative is None:
+            return CgroupMembership.absent()
         if mounts is None:
             # Mountinfo itself is unreadable. The documented fallback is the
             # conventional mount point, used only here.
             base = self.root if self.root is not None else Path(_CGROUP_ROOT)
-            return CgroupMembership(path=str(base / membership.lstrip("/")))
+            return CgroupMembership(path=str(base / relative))
         # Several cgroup2 superblocks can be mounted. The applicable one is
         # the mount whose own root contains the membership; the longest
         # matching root wins when mounts nest.
@@ -239,10 +245,32 @@ def _relative_membership(membership: str, mount_root: str) -> str | None:
     """Return `membership` relative to a mount root, or `None` if outside it."""
     root = mount_root.rstrip("/") or "/"
     if root == "/":
-        return membership.lstrip("/")
+        return _safe_child(membership.lstrip("/"))
     if membership == root:
         return ""
     prefix = f"{root}/"
     if membership.startswith(prefix):
-        return membership[len(prefix) :]
+        return _safe_child(membership[len(prefix) :])
     return None
+
+
+def _safe_child(relative: str) -> str | None:
+    r"""Return `relative` when it stays inside the mount, else `None`.
+
+    Linux can report ``0::/../other`` after a process moves outside its cgroup
+    namespace root. Joining such a suffix to the mount point would read a path
+    outside the cgroup superblock, so a suffix that climbs out of the mount is
+    refused and the membership is reported unavailable. Empty suffixes (an
+    exact root) and ordinary child paths are unchanged.
+
+    Parameters
+    ----------
+    relative : str
+        Suffix beneath the mount root.
+
+    Returns
+    -------
+    str | None
+        The suffix when it cannot escape the mount, or `None` otherwise.
+    """
+    return None if ".." in relative.split("/") else relative

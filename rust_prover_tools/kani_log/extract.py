@@ -147,7 +147,14 @@ def _bounded_lines(
     """
     total = 0
     for line in lines:
-        encoded = len(line.encode("utf-8")) + 1
+        try:
+            encoded = len(line.encode("utf-8")) + 1
+        except UnicodeEncodeError as error:
+            # A caller that decoded its input with `surrogateescape` can pass
+            # text this parser cannot measure. The documented failure is a
+            # `KaniLogError`, so the encoding failure is reported as one.
+            msg = "the log text cannot be encoded as UTF-8"
+            raise KaniLogError(msg) from error
         if total + encoded > max_retained_bytes:
             msg = f"the log exceeds the retained budget of {max_retained_bytes} bytes"
             raise KaniLogError(msg)
