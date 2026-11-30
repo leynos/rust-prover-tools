@@ -858,12 +858,18 @@ comments** against head `d11605a`, whose gates are green (3,675 passed, 27
 skipped) and whose previous review round was closed. Its body is saved at
 `/tmp/rpt-266-review-6108840261.md`.
 
-The full-review sequence is non-convergent on this branch:
+The full-review sequence is non-convergent on this branch. Every batch below
+was implemented, gated (`make all` green), pushed and reconciled before the
+next review was requested, and every full review still produced a new,
+non-empty set:
 
-- `6091178516`: 31 findings — all implemented and gated.
-- `6105065157`: 16 findings — all implemented and gated.
-- `6108464357`: 1 finding — implemented and gated.
-- `6108840261`: 20 new findings on the resulting green head.
+- `6091178516`: 31 findings — all closed.
+- `6105065157`: 16 new findings — all closed.
+- `6108464357`: 1 new finding — closed.
+- `6108840261`: 20 new findings — all closed at `dc9fef3`, gated at 3,690
+  passed and 27 skipped.
+- `6110943048` (2026-11-30T11:00:16Z): 12 new findings on that green head,
+  saved at `/tmp/rpt-266-review-6110943048.md`.
 
 Each batch was implemented, gated (`make all` green), pushed and reconciled
 before the next review was requested. The PR is `MERGEABLE` and `CLEAN`, every
