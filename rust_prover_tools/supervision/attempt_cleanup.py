@@ -164,6 +164,10 @@ async def join_after_wait(
     outcome.cancelled = (await join_reporting_cancellation(waiter)) or (
         outcome.cancelled
     )
+    if outcome.waiter_error is None and waiter_failed(waiter):
+        # The join consumes the waiter's own failure, so capture it here even
+        # when the settlement already supplied this attempt's evidence.
+        outcome.waiter_error = waiter.exception()
     return joined
 
 
