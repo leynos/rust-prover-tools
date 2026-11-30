@@ -54,8 +54,15 @@ def _render_run_start(record: dict[str, object]) -> str:
         f"{record['harness_count']} harness(es), "
         f"timeout={record['timeout_seconds']}s, "
         f"sample={record['sample_interval_seconds']}s, "
-        f"watchdog={_watchdog_mib(record['watchdog_threshold_bytes'])}MiB"
+        f"watchdog={_watchdog(record['watchdog_threshold_bytes'])}"
     )
+
+
+def _watchdog(threshold: object) -> str:
+    """Render a disabled watchdog or its configured floor in MiB."""
+    if threshold is None:
+        return "disabled"
+    return f"{_watchdog_mib(threshold)}MiB"
 
 
 def _watchdog_mib(threshold: object) -> str:

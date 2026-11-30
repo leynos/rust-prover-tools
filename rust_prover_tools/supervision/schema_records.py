@@ -147,10 +147,15 @@ def _validate_run_start(document: dict[str, object], *, subject: str) -> None:
         "heartbeat_interval_seconds",
     ):
         require_seconds(document[field], subject=f"{subject}.{field}")
-    require_optional_int(
-        document["watchdog_threshold_bytes"],
-        subject=f"{subject}.watchdog_threshold_bytes",
-    )
+    # A disabled watchdog is `None`; a configured floor is a byte count and
+    # cannot be negative. Other optional integers stay signed.
+    watchdog = document["watchdog_threshold_bytes"]
+    if watchdog is not None:
+        require_int(
+            watchdog,
+            subject=f"{subject}.watchdog_threshold_bytes",
+            minimum=0,
+        )
 
 
 def _validate_run_finish(document: dict[str, object], *, subject: str) -> None:

@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import dataclasses as dc
+import json
+import typing as typ
+
+import pytest
+
 from rust_prover_tools.supervision import (
     Diagnostics,
     ExecutionStatus,
@@ -9,7 +16,9 @@ from rust_prover_tools.supervision import (
     MemorySink,
     NullSink,
     run_supervised,
+    validate_report_document,
 )
+from rust_prover_tools.supervision.config import DiagnosticSinks
 from rust_prover_tools.unittests.supervision_doubles import (
     Script,
     ScriptedCgroup,
@@ -27,6 +36,9 @@ from rust_prover_tools.unittests.supervision_runner_support import (
 from rust_prover_tools.unittests.supervision_runner_support import (
     environment as _environment,
 )
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
 
 
 @_async_test
@@ -151,3 +163,51 @@ def test_the_launcher_bounds_an_oversized_line_with_a_marker() -> None:
     (text,) = splitter.feed(b"x" * 200)
 
     assert "truncated: line exceeded 64 bytes" in text
+
+
+class _RaisesOnHarnessFinish:
+    """A JSONL sink whose harness-finish failure is not retained by the journal."""
+
+    @property
+    def offset(self) -> int:
+        """Report no bytes, because this sink stores nothing."""
+        return 0
+
+    def write(self, record: dict[str, object]) -> None:
+        """Refuse a harness-finish record with an unexpected failure."""
+        if record.get("record") == "harness-finish":
+            msg = "the finish record could not be published"
+            raise RuntimeError(msg)
+
+    def flush(self) -> None:
+        """Do nothing; writes fail synchronously."""
+
+
+def test_a_raising_finish_record_keeps_the_completed_result(tmp_path: Path) -> None:
+    """A completed result is recorded before its finish record is published."""
+    asyncio.run(_raising_finish_record_scenario(tmp_path))
+
+
+async def _raising_finish_record_scenario(tmp_path: Path) -> None:
+    """Run one passing harness whose finish record raises after completion."""
+    clock = VirtualClock()
+    launcher = ScriptedLauncher(script=Script(exit_code=0))
+    environment = _environment(
+        launcher,
+        clock,
+        sinks=Diagnostics(human=NullSink(), jsonl=_RaisesOnHarnessFinish()),
+    )
+    report_path = tmp_path / "report.json"
+    config = dc.replace(
+        _config(timeout_seconds=10.0),
+        sinks=DiagnosticSinks(report_path=report_path),
+    )
+
+    with pytest.raises(RuntimeError, match="could not be published"):
+        await run_supervised((spec(),), config, environment)
+
+    document = json.loads(report_path.read_text(encoding="utf-8"))
+    validate_report_document(document)
+    results = typ.cast("list[dict[str, object]]", document["results"])
+    assert len(results) == 1
+    assert results[0]["status"] == "passed", "the completed result was lost"

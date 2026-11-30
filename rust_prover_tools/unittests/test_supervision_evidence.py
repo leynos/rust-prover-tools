@@ -173,6 +173,24 @@ def test_the_human_sink_renders_a_readable_line() -> None:
     assert "watchdog=1024MiB" in line
 
 
+def test_a_disabled_watchdog_is_rendered_as_disabled() -> None:
+    """An absent threshold names the watchdog as disabled, not as unknown."""
+    handle = io.StringIO()
+
+    HumanSink(handle).write(_record(watchdog_threshold_bytes=None))
+
+    assert "watchdog=disabled" in handle.getvalue()
+
+
+def test_a_configured_watchdog_is_rendered_in_mib() -> None:
+    """A byte floor is still rendered in the human log's familiar unit."""
+    handle = io.StringIO()
+
+    HumanSink(handle).write(_record(watchdog_threshold_bytes=512 * 1024 * 1024))
+
+    assert "watchdog=512MiB" in handle.getvalue()
+
+
 def test_the_run_start_record_carries_the_exact_watchdog_bytes() -> None:
     """A byte floor that is not a whole MiB is recorded without rounding."""
     threshold = 1024 * 1024 + 1

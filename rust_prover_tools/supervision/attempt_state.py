@@ -190,15 +190,31 @@ def stopped_result(settled: LaunchResult | None) -> LaunchResult:
 def raise_after_cleanup(
     failure: BaseException | None,
     settlement_error: BaseException | None,
+    waiter_error: BaseException | None = None,
 ) -> None:
-    """Raise the saved monitor failure, or the settlement error when none is.
+    """Raise the saved monitor, waiter, or settlement failure.
 
-    The settlement error, when both exist, is attached to the monitor failure
-    as a note so it remains visible without replacing the primary reason.
+    A monitor failure is the primary reason the attempt ended; a waiter
+    failure is next, because it is why the child's wait ended. Every other
+    failure is attached as a note so it stays visible without replacing the
+    reason that is raised.
     """
     if failure is not None:
-        if settlement_error is not None:
-            failure.add_note(f"settling the child also failed: {settlement_error}")
+        _add_secondary(failure, waiter_error, "waiting for the child also failed")
+        _add_secondary(failure, settlement_error, "settling the child also failed")
         raise failure
+    if waiter_error is not None:
+        _add_secondary(waiter_error, settlement_error, "settling the child also failed")
+        raise waiter_error
     if settlement_error is not None:
         raise settlement_error
+
+
+def _add_secondary(
+    primary: BaseException,
+    secondary: BaseException | None,
+    detail: str,
+) -> None:
+    """Attach `secondary` to `primary` as a note, when one exists."""
+    if secondary is not None:
+        primary.add_note(f"{detail}: {secondary}")

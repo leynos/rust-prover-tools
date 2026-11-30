@@ -60,24 +60,101 @@ def mask_source(text: str) -> str:
     return "".join(out)
 
 
+#: Rust's lexical whitespace, which is narrower than Python's `str.isspace`.
+_RUST_WHITESPACE: typ.Final[frozenset[str]] = frozenset(
+    "\t\n\v\f\r \x85\u200e\u200f\u2028\u2029",
+)
+
+
 def _blank_leading_preamble(out: list[str], text: str) -> int:
     """Blank an initial byte order mark and a leading shebang line.
 
     Returns the position of the first character that may start an item. A
-    shebang is ``#!`` followed by anything other than ``[``; ``#![...]`` is an
-    inner attribute and is left intact.
+    shebang is ``#!`` whose next significant token, once whitespace and
+    ordinary comments are skipped, is anything other than ``[``; ``#![...]``
+    and ``#! [...]`` are inner attributes and are left intact.
     """
     index = 0
     if text.startswith("\ufeff"):
         out[0] = " "
         index = 1
-    if text.startswith("#!", index) and not text.startswith("#![", index):
+    if text.startswith("#!", index) and not _starts_inner_attribute(text, index):
         end = text.find("\n", index)
         if end < 0:
             end = len(text)
         _blank(out, text, index, end)
         index = end
     return index
+
+
+def _starts_inner_attribute(text: str, index: int) -> bool:
+    """Whether the ``#!`` at `index` opens an inner attribute, not a shebang.
+
+    Rust discards a leading shebang unless the next significant token is
+    ``[``. Whitespace and ordinary comments may sit between ``#!`` and ``[``;
+    a doc comment may not, because rustc expands it into an attribute, so it
+    is where a shebang ends.
+    """
+    return _next_code_character(text, index + 2) == "["
+
+
+def _next_code_character(text: str, index: int) -> str | None:
+    """Return the next significant character, or `None` at the end."""
+    while index < len(text):
+        if text[index] in _RUST_WHITESPACE:
+            index += 1
+        elif text.startswith("//", index):
+            if _is_doc_line_comment(text, index):
+                return text[index]
+            newline = text.find("\n", index)
+            index = len(text) if newline < 0 else newline
+        elif text.startswith("/*", index):
+            if _is_doc_block_comment(text, index):
+                return text[index]
+            index = _after_block_comment(text, index)
+        else:
+            return text[index]
+    return None
+
+
+def _is_doc_line_comment(text: str, index: int) -> bool:
+    """Whether the line comment at `index` is a doc comment.
+
+    ``//!`` is an inner doc comment and ``///`` an outer one; four or more
+    slashes are an ordinary comment, matching rustc's lexer.
+    """
+    third = text[index + 2 : index + 3]
+    return third == "!" or (third == "/" and text[index + 3 : index + 4] != "/")
+
+
+def _is_doc_block_comment(text: str, index: int) -> bool:
+    """Whether the block comment at `index` is a doc comment.
+
+    ``/*!`` and ``/**`` are doc comments; ``/***`` and ``/**/`` are not, which
+    is the distinction rustc's lexer draws.
+    """
+    third = text[index + 2 : index + 3]
+    return third == "!" or (
+        third == "*" and text[index + 3 : index + 4] not in {"*", "/"}
+    )
+
+
+def _after_block_comment(text: str, index: int) -> int:
+    """Return the position after the nested block comment at `index`."""
+    depth = 0
+    position = index
+    while position < len(text):
+        if text.startswith("/*", position):
+            depth += 1
+            position += 2
+        elif text.startswith("*/", position):
+            depth -= 1
+            position += 2
+            if depth == 0:
+                return position
+        else:
+            position += 1
+    return len(text)
 
 
 def _mask_line_comment(out: list[str], text: str, index: int) -> int:

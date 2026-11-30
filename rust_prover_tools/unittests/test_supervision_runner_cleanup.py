@@ -159,6 +159,101 @@ async def test_a_settlement_failure_does_not_replace_a_monitor_failure() -> None
 
 
 @_async_test
+async def test_a_waiter_failure_is_propagated_after_cleanup() -> None:
+    """A failing wait still stops and settles the child before it is raised."""
+    jsonl = MemorySink()
+    launcher = ScriptedLauncher(script=Script(block=True))
+
+    async def fail_wait(running: RunningHarness) -> LaunchResult:
+        """Fail as a lost child status would."""
+        del running
+        await asyncio.sleep(0)
+        msg = "the child wait failed"
+        raise OSError(msg)
+
+    environment = _environment(launcher, VirtualClock(), sinks=Diagnostics(jsonl=jsonl))
+
+    with (
+        mock.patch.object(RunningHarness, "wait", fail_wait),
+        pytest.raises(OSError, match="the child wait failed"),
+    ):
+        await run_supervised((spec(),), _config(timeout_seconds=60.0), environment)
+
+    assert launcher.stops, "the child was not stopped during cleanup"
+    assert any(record["record"] == "run-finish" for record in jsonl.records)
+
+
+@_async_test
+async def test_a_monitor_failure_stays_primary_over_a_waiter_failure() -> None:
+    """The fault that ended the attempt outranks a later waiter failure."""
+
+    async def fail_monitor(  # ruff: ignore[unused-async] - fails inside the task
+        *args: object,
+    ) -> None:
+        """Fail before the attempt inspects its first wait."""
+        del args
+        msg = "the monitor failed"
+        raise RuntimeError(msg)
+
+    async def fail_wait(running: RunningHarness) -> LaunchResult:
+        """Fail as a lost child status would."""
+        del running
+        await asyncio.sleep(0)
+        msg = "the child wait failed"
+        raise OSError(msg)
+
+    environment = _environment(
+        ScriptedLauncher(script=Script(block=True)), VirtualClock()
+    )
+
+    with (
+        mock.patch.object(attempt_module.AttemptSupervisor, "_monitor", fail_monitor),
+        mock.patch.object(RunningHarness, "wait", fail_wait),
+        pytest.raises(RuntimeError, match="the monitor failed") as raised,
+    ):
+        await run_supervised((spec(),), _config(timeout_seconds=60.0), environment)
+
+    assert any(
+        "waiting for the child also failed" in note
+        for note in getattr(raised.value, "__notes__", ())
+    )
+
+
+@_async_test
+async def test_a_waiter_failure_keeps_the_settlement_failure_as_a_note() -> None:
+    """A failing wait is raised, with the failed join kept as evidence."""
+
+    async def fail_wait(running: RunningHarness) -> LaunchResult:
+        """Fail as a lost child status would."""
+        del running
+        await asyncio.sleep(0)
+        msg = "the child wait failed"
+        raise OSError(msg)
+
+    async def fail_settle(running: RunningHarness) -> LaunchResult:
+        """Fail the cleanup join."""
+        del running
+        await asyncio.sleep(0)
+        msg = "the group did not settle"
+        raise OSError(msg)
+
+    environment = _environment(
+        ScriptedLauncher(script=Script(block=True)), VirtualClock()
+    )
+
+    with (
+        mock.patch.object(RunningHarness, "wait", fail_wait),
+        mock.patch.object(RunningHarness, "settle", fail_settle),
+        pytest.raises(OSError, match="the child wait failed") as raised,
+    ):
+        await run_supervised((spec(),), _config(timeout_seconds=60.0), environment)
+
+    assert any(
+        "did not settle" in note for note in getattr(raised.value, "__notes__", ())
+    )
+
+
+@_async_test
 async def test_a_settlement_failure_is_propagated_after_a_clean_wait() -> None:
     """With no monitor fault saved, the settlement error is the failure."""
     jsonl = MemorySink()

@@ -121,6 +121,38 @@ def test_a_leading_inner_attribute_is_left_intact() -> None:
     assert mask_source(text) == text
 
 
+def test_an_inner_attribute_may_be_spaced_after_the_bang() -> None:
+    """Whitespace between `#!` and `[` does not turn an attribute into a shebang."""
+    text = "#! [allow(dead_code)]\n#[kani::proof]\nfn proof() {}\n"
+
+    assert mask_source(text) == text
+
+
+def test_an_inner_attribute_may_follow_an_ordinary_comment() -> None:
+    """A comment between `#!` and `[` is trivia, not the end of the attribute."""
+    text = (
+        "#! // enable the allowance\n"
+        "[allow(dead_code)]\n"
+        "#[kani::proof]\nfn proof() {}\n"
+    )
+
+    masked = mask_source(text)
+
+    assert masked.startswith("#! "), "the attribute's `#!` opener was blanked"
+    assert "[allow(dead_code)]" in masked
+    assert "enable the allowance" not in masked
+
+
+def test_a_spaced_shebang_is_still_blanked() -> None:
+    """A path after `#!` is a shebang even with whitespace before it."""
+    text = "#! /usr/bin/env rustx\n#[kani::proof]\nfn proof() {}\n"
+
+    masked = mask_source(text)
+
+    assert "usr/bin/env" not in masked
+    assert "#[kani::proof]" in masked
+
+
 def test_a_raw_identifier_is_normalised(tmp_path: Path) -> None:
     """The r# prefix is not part of a function's name."""
     root = write_lib(tmp_path, "#[kani::proof]\nfn r#match() {}\n")

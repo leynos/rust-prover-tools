@@ -168,7 +168,7 @@ class SupervisedRun:
                 ledger.interrupt_signal = self._signum()
                 ledger.results.append(not_run_result(spec, INTERRUPTED_DETAIL))
                 continue
-            ledger.results.append(await self._run_one(spec, ledger))
+            await self._run_one(spec, ledger)
 
     async def _run_one(self, spec: HarnessSpec, ledger: RunLedger) -> HarnessResult:
         """Run and record one harness invocation."""
@@ -190,6 +190,9 @@ class SupervisedRun:
             raise
         self._account(spec, ledger, evidence, classification)
         result = result_for(evidence, classification, reference)
+        # Record the completed result before publishing its finish record: a
+        # publication failure must not turn it into an uncompleted identity.
+        ledger.results.append(result)
         self._emit_finish(ledger, result)
         return result
 

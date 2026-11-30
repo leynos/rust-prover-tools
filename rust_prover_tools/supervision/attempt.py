@@ -143,9 +143,8 @@ class AttemptSupervisor:
 
         The attempt owns the child until it has settled. A monitor failure, a
         stop, or a cancellation of this coroutine all leave through the same
-        cleanup: stop the child when nothing else has, then join the owned
-        process group before reporting or re-raising. The observer is released
-        at this boundary, whatever ended the attempt.
+        cleanup: stop and join the owned child before reporting or re-raising,
+        releasing the observer whatever ended the attempt.
         """
         started_at = self.clock.now()
         started_monotonic = self.clock.monotonic()
@@ -252,12 +251,12 @@ class AttemptSupervisor:
         started_monotonic: float,
     ) -> LaunchResult:
         """Drive the monitor and join the child before returning or raising."""
-        loop = asyncio.get_running_loop()
-        waiter = loop.create_task(running.wait())
-        monitor = loop.create_task(
+        waiter = asyncio.get_running_loop().create_task(running.wait())
+        monitor = asyncio.get_running_loop().create_task(
             self._monitor(running, started_at, started_monotonic)
         )
         failure: BaseException | None = None
+        waiter_error: BaseException | None = None
         result: LaunchResult | None = None
         cancelled = False
         baseline = self.cancellations.cancelling()
@@ -282,11 +281,11 @@ class AttemptSupervisor:
                 try:
                     result = await waiter
                 except asyncio.CancelledError:
-                    # A waiter cancelled on its own is still this attempt's
-                    # interruption. Record it so the child is stopped and
-                    # joined below, then re-raise it after any saved monitor
-                    # failure.
+                    # A cancelled waiter is still this attempt's interruption.
                     cancelled = True
+                except BaseException as error:  # ruff: ignore[blind-except] - retained
+                    # The failure is raised after cleanup, not swallowed.
+                    waiter_error = error
         finally:
             monitor.cancel()
             # Await the retained failure without re-raising it here: it is
@@ -305,7 +304,7 @@ class AttemptSupervisor:
             self._settled = joined
             waiter.cancel()
             cancelled = await join_reporting_cancellation(waiter) or cancelled
-        raise_after_cleanup(failure, settlement_error)
+        raise_after_cleanup(failure, settlement_error, waiter_error)
         pending = cancellation_pending(
             recorded=cancelled,
             baseline=baseline,
