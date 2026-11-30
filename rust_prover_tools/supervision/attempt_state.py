@@ -113,8 +113,8 @@ def resolved_reason(stop_reason: StopReason | None, result: LaunchResult) -> Sto
     return StopReason.EXITED
 
 
-def waiter_failed(waiter: asyncio.Task[LaunchResult]) -> bool:
-    """Whether a finished waiter failed, without consuming a cancellation."""
+def waiter_failed[T](waiter: asyncio.Task[T]) -> bool:
+    """Whether a finished task failed, without consuming a cancellation."""
     if not waiter.done() or waiter.cancelled():
         return False
     return waiter.exception() is not None

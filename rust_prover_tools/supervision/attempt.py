@@ -288,12 +288,13 @@ class AttemptSupervisor:
                     waiter_error = error
         finally:
             monitor.cancel()
-            # Await the retained failure without re-raising it here: it is
-            # re-raised after settlement so the child's exit evidence and
-            # cleanup are not lost to the monitor's exception. A cancellation
-            # arriving at either join is recorded and re-raised below, never
-            # cleared, so the run still reports an interrupted attempt.
+            # Failures are re-raised after settlement, never from a join, so
+            # cleanup cannot lose the child's evidence; cancellations are kept.
             cancelled = await join_reporting_cancellation(monitor) or cancelled
+            # A fault landing during cleanup is still reported as primary.
+            if failure is None and waiter_failed(monitor):
+                failure = monitor.exception()
+                self._request_stop(running, "the supervisor monitor failed")
             # A launcher that raised stopped the child from inside because
             # its callback failed; record that as the supervisor's own stop.
             if waiter_failed(waiter):
