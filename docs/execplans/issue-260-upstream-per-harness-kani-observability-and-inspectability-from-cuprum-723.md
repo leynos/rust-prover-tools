@@ -168,6 +168,11 @@ Plain-language terms used in this plan:
 
 ## Progress
 
+- [x] (2026-12-01) Review `6122973171`'s roadmap finding closed. The roadmap
+  entry now reports the gate result for its named code head, `ac546f7`: 3,745
+  passed and 27 skipped, rather than carrying the older delivery figures beside
+  a later head. Documentation only; the code head and its gates are unchanged.
+
 - [x] (2026-12-01) Follow-up review `6122328057` closed at `ac546f7`. Its
   single finding: a heartbeat that reuses the latest measurement no longer
   copies that sample's timestamp and elapsed time. The builder takes the
@@ -919,6 +924,9 @@ non-empty set:
 - `6122328057` (2026-11-30T23:21:49Z): 1 finding on `f732807` — closed at
   `ac546f7`, gated at 3,745 passed and 27 skipped, fixture 574.86 s, in review
   [#pullrequestreview-6122328057](https://github.com/leynos/rust-prover-tools/pull/266#pullrequestreview-6122328057).
+- `6122973171` (2026-12-01T00:24:45Z): 1 documentation finding on `d82da3f` —
+  closed in this record; no code changed, so the gated head and its figures
+  above stand.
 
 Each batch was implemented, gated (`make all` green), pushed and reconciled
 before the next review was requested. The PR is `MERGEABLE` and `CLEAN`, every
