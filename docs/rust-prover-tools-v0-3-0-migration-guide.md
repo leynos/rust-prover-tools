@@ -65,7 +65,10 @@ than guessing one.
 - `kani exec` accepts Kani 0.67.0 or 0.68.0 on Linux x86_64 only. It rejects
   mixed or unmatched `rustc-version` and `rust-toolchain-version` metadata.
 - `kani analyse-log` remains 0.67.0-only; see
-  [Kani log analysis](users-guide.md#kani-log-analysis).
+  [Kani log analysis](users-guide.md#kani-log-analysis). The supervised
+  snapshot route reads the same shared 0.67.0 grammar, so a reviewed snapshot
+  must be Kani 0.67.0; 0.68.0 snapshots are unsupported there until that
+  grammar is registered.
 - The existing `kani exec`, `verus run` and `z3` commands keep their options
   and exit codes.
 - A selected solver continues to be exported as `VERUS_Z3_PATH` for each

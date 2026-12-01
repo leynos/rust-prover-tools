@@ -21,6 +21,8 @@ import time
 import typing as typ
 from functools import partial
 
+from cuprum.context import EnvMode
+
 from rust_prover_tools.commands import CommandSpec, run_command
 from rust_prover_tools.errors import CommandFailedError, ProverToolError
 from rust_prover_tools.kani_exec_routing import admission_chain, runtime_search_path
@@ -52,14 +54,33 @@ if typ.TYPE_CHECKING:
 
 __all__ = (
     "KANI_RELEASE_PROFILES",
+    "KANI_RELEASE_VERSION",
     "KANI_RELEASE_VERSIONS",
     "KaniExecOptions",
     "KaniReleaseProfile",
+    "checked_identity",
+    "checked_verifier",
     "exec_kani",
     "prepare_kani_command",
+    "prepare_kani_installation",
+    "validate_kani_arguments",
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+#: Default release the supervised adapter is qualified for. Main's profile
+#: registry carries the full qualified set; this name is the branch's adapter
+#: default and the pre-profile spelling callers still import.
+KANI_RELEASE_VERSION: typ.Final[str] = "0.67.0"
+
+
+def validate_kani_arguments(arguments: tuple[str, ...]) -> None:
+    """Validate a literal verifier argument vector.
+
+    Kept as the public spelling of the internal validator so callers written
+    against the earlier release module keep working unchanged.
+    """
+    _validate_arguments(arguments)
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -165,12 +186,15 @@ def _apply_backend_overrides(
     )
 
 
-def _prepare_kani_command(
+# One sealed preparation policy; the keyword-only seams are all required.
+# pylint: disable-next=too-many-arguments
+def _prepare_kani_command(  # ruff: ignore[too-many-arguments]
     options: KaniExecOptions,
     environment: cabc.Mapping[str, str],
     *,
     root: Path | None = None,
     profile: KaniReleaseProfile | None = None,
+    validate_arguments: bool = True,
 ) -> CommandSpec:
     """Build the validated verifier command for an already selected release."""
     if root is None:
@@ -183,7 +207,8 @@ def _prepare_kani_command(
     if profile is None:
         profile = select_release_profile(root)
     _validate_installation(root, profile)
-    _validate_arguments(options.arguments)
+    if validate_arguments:
+        _validate_arguments(options.arguments)
     config = check_verification_config(cwd, environment)
     flags = verification_flags(environment)
     child = dict(environment)
@@ -238,14 +263,35 @@ def prepare_kani_command(
     return _prepare_kani_command(options, environment)
 
 
-def _checked_identity(
+def prepare_kani_installation(
+    options: KaniExecOptions, environment: cabc.Mapping[str, str]
+) -> tuple[CommandSpec, Path]:
+    """Build a validated command whose child environment is frozen.
+
+    The supervised route derives every harness command from one qualification,
+    so the environment is replaced rather than overlaid: a later host change
+    cannot reach a derived command.
+    """
+    root = checked_resolve(options.installation)
+    spec = _prepare_kani_command(
+        options, environment, root=root, validate_arguments=False
+    )
+    return dc.replace(spec, env_mode=EnvMode.REPLACE), root
+
+
+def checked_identity(
     spec: CommandSpec,
     argv: tuple[str, ...],
     expected: str,
     tool: str,
 ) -> None:
-    """Query a selected tool without masking nonzero status or identity drift."""
-    result = run_command(CommandSpec(argv, cwd=spec.cwd, env=spec.env))
+    """Query a selected tool without masking nonzero status or identity drift.
+
+    The probe is derived from the qualified base rather than rebuilt, so its
+    working directory, environment, and environment mode are exactly those the
+    proof command will use.
+    """
+    result = run_command(dc.replace(spec, argv=argv))
     if result.exit_code != 0:
         raise CommandFailedError(argv[0], result.exit_code, result.stderr)
     actual = result.stdout.strip()
@@ -257,11 +303,9 @@ def _checked_identity(
         raise ProverToolError(msg)
 
 
-def _checked_verifier(spec: CommandSpec, profile: KaniReleaseProfile) -> None:
+def checked_verifier(spec: CommandSpec, profile: KaniReleaseProfile) -> None:
     """Accept only the qualified driver's complete version response."""
-    version = run_command(
-        CommandSpec((spec.argv[0], "kani", "--version"), cwd=spec.cwd, env=spec.env)
-    )
+    version = run_command(dc.replace(spec, argv=(spec.argv[0], "kani", "--version")))
     if version.exit_code != 0:
         raise CommandFailedError(spec.argv[0], version.exit_code, version.stderr)
     output = (version.stdout + version.stderr).strip()
@@ -333,7 +377,7 @@ def exec_kani(options: KaniExecOptions, environment: cabc.Mapping[str, str]) -> 
             StageEvent(stage, profile.version),
             _LOGGER,
             partial(
-                _checked_identity,
+                checked_identity,
                 spec,
                 (*chain, str(root / relative), "--version"),
                 profile.rustc_identity,
@@ -343,7 +387,7 @@ def exec_kani(options: KaniExecOptions, environment: cabc.Mapping[str, str]) -> 
     observe_stage(
         StageEvent("verifier_identity", profile.version),
         _LOGGER,
-        partial(_checked_verifier, spec, profile),
+        partial(checked_verifier, spec, profile),
     )
     return observe_stage(
         StageEvent("proof", profile.version, _proof_status),

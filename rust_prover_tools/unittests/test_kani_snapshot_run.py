@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses as dc
 import logging
+import os
 import shutil
 import typing as typ
 
@@ -17,7 +18,13 @@ from rust_prover_tools.kani_snapshot.install import (
     install_snapshot,
 )
 from rust_prover_tools.kani_snapshot.install_state import write_active
-from rust_prover_tools.kani_snapshot.run import RunOptions, run_snapshot
+from rust_prover_tools.kani_snapshot.run import (
+    ProofContext,
+    RunOptions,
+    SnapshotOutput,
+    prepare_snapshot_proof,
+    run_snapshot,
+)
 from tests.kani_snapshot_install_fixtures import (
     events_from,
     install_hooks,
@@ -118,6 +125,25 @@ def test_run_rejects_the_lean_backend(
         )
 
 
+def test_a_qualified_command_rejects_a_cargo_routing_override(
+    installed: tuple[RunOptions, InstallHooks],
+    tmp_path: Path,
+) -> None:
+    """A derived invocation cannot re-route the Cargo build early checked."""
+    options, hooks = installed
+    qualified = prepare_snapshot_proof(
+        RunOptions(pin=options.pin, cache_home=options.cache_home),
+        hooks,
+        context=ProofContext(cwd=tmp_path, environment=os.environ),
+    )
+
+    with pytest.raises(ProverToolError, match=r"Cargo routing"):
+        qualified.command(
+            ("--manifest-path", "elsewhere/Cargo.toml"),
+            SnapshotOutput(echo=False, capture=False),
+        )
+
+
 def test_run_requires_an_installed_snapshot(tmp_path: Path) -> None:
     """Running without a generation is a clear error, not a PATH fallback."""
     case = make_case(tmp_path)
@@ -188,6 +214,43 @@ def test_run_refuses_unprovable_cargo_routing(
             ),
             hooks,
         )
+
+
+def test_a_relative_wrapper_probe_runs_from_the_proof_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The identity probe and the proof resolve a relative wrapper alike.
+
+    A relative `RUSTC_WRAPPER` is resolved by the proof against its own
+    directory. If the probe ran in the process directory, it could validate a
+    different file or fail on a missing one. The wrapper here exists only in
+    the proof directory, while the process runs elsewhere.
+    """
+    case = make_case(tmp_path)
+    install_snapshot(install_options(case), install_hooks(case))
+    proof = tmp_path / "proof"
+    (proof / "tools").mkdir(parents=True)
+    wrapper = proof / "tools" / "admit"
+    wrapper.write_text('#!/bin/sh\nexec "$@"\n', encoding="utf-8")
+    wrapper.chmod(0o755)
+    process = tmp_path / "process"
+    process.mkdir()
+    environment = {
+        "HOME": str(tmp_path),
+        "RUSTC_WRAPPER": "./tools/admit",
+    }
+
+    monkeypatch.chdir(process)
+    qualified = prepare_snapshot_proof(
+        RunOptions(pin=case.pin, cache_home=case.cache_home),
+        None,
+        context=ProofContext(cwd=proof, environment=environment),
+        validate_arguments=False,
+    )
+
+    assert qualified.cwd == proof.resolve()
+    assert qualified.environment["RUSTC_WRAPPER"] == "./tools/admit"
 
 
 def test_run_reports_correlated_process_spans(
