@@ -1,9 +1,10 @@
 # Development roadmap
 
-This roadmap is narrowly scoped to monthly Kani snapshots. Its execution plan
-was approved on 9 November 2026. All entries remain open until their acceptance
-evidence exists; plan approval and merging code do not complete them on their
-own.
+This roadmap covers monthly Kani snapshots, supervised Kani harness execution,
+and the upstream Cuprum adoption of that capability. The snapshot execution
+plan was approved on 9 November 2026. All entries remain open until their
+acceptance evidence exists; plan approval and merging code do not complete them
+on their own.
 
 ## Status, 19 November 2026
 

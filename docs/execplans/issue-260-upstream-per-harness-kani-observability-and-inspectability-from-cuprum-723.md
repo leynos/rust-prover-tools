@@ -168,6 +168,12 @@ Plain-language terms used in this plan:
 
 ## Progress
 
+- [x] (2026-12-01) Review `6123171827`'s roadmap-scope finding closed. The
+  roadmap introduction now states its actual scope: monthly Kani snapshots,
+  supervised Kani harness execution, and the upstream Cuprum adoption. The
+  snapshot execution plan keeps its approval date. Documentation only; the code
+  head and its gates are unchanged.
+
 - [x] (2026-12-01) Review `6122973171`'s roadmap finding closed. The roadmap
   entry now reports the gate result for its named code head, `ac546f7`: 3,745
   passed and 27 skipped, rather than carrying the older delivery figures beside
@@ -927,6 +933,8 @@ non-empty set:
 - `6122973171` (2026-12-01T00:24:45Z): 1 documentation finding on `d82da3f` —
   closed in this record; no code changed, so the gated head and its figures
   above stand.
+- `6123171827` (2026-12-01T00:46:46Z): 1 documentation finding on `41dd109` —
+  closed in this record; again no code changed.
 
 Each batch was implemented, gated (`make all` green), pushed and reconciled
 before the next review was requested. The PR is `MERGEABLE` and `CLEAN`, every
