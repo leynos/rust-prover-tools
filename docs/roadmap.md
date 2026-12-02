@@ -1,10 +1,10 @@
 # Development roadmap
 
 This roadmap covers monthly Kani snapshots, supervised Kani harness execution,
-and the upstream Cuprum adoption of that capability. The snapshot execution
-plan was approved on 9 November 2026. All entries remain open until their
-acceptance evidence exists; plan approval and merging code do not complete them
-on their own.
+systemd-scoped proof execution for Kani and Verus, and downstream adoption of
+these capabilities. The snapshot execution plan was approved on 9 November
+2026. All entries remain open until their acceptance evidence exists; plan
+approval and merging code do not complete them on their own.
 
 ## Status, 19 November 2026
 
@@ -75,10 +75,10 @@ preserving the legacy release path. See the
   stays open when implementation merges: code completion is not the first
   publication.
 
-## 2. Supervised Kani harness execution
+## 2. Supervised proof execution
 
-Provide a reusable, inspectable per-harness execution capability that survives
-runner loss. See the
+Provide inspectable execution for individual Kani harnesses and Verus proof
+files, with live evidence that survives runner loss. For Kani, see the
 [supervised execution reference](kani-supervised-execution.md) and
 [issue #260](https://github.com/leynos/rust-prover-tools/issues/260).
 
@@ -97,3 +97,26 @@ runner loss. See the
   19-harness inventory, and any proof repairs in
   [cuprum#723](https://github.com/leynos/cuprum/issues/723); do not encode
   Cuprum's layout or inventory here.
+
+### 2.2. Systemd-scoped proof execution for Kani and Verus
+
+Implement the proposed systemd scope capability described in the
+[systemd scopes RFC](rfcs/rfc-0001-systemd-scopes-for-kani-and-verus.md). Keep
+resource policy caller-configurable and opt-in, with lifecycle evidence and
+exact-unit cleanup shared by both prover integrations.
+
+- [ ] 2.2.1. Deliver the shared systemd scope backend. Requires 2.1.1. Provide
+  opt-in resource controls, unique unit ownership, bounded stop and cleanup,
+  routine collection, deferred failure inspection, interruption handling, and
+  durable caller, prover, scope, and journal evidence. Preserve distinct
+  meanings for verifier verdict, caller status, and systemd result.
+- [ ] 2.2.2. Integrate supervised Kani and Verus invocations. Requires 2.2.1.
+  Scope each Kani harness and each Verus proof-file invocation independently.
+  Preserve existing prover selection, per-invocation evidence, and result
+  accounting, and document Linux host prerequisites and configuration.
+- [ ] 2.2.3. Verify lifecycle behaviour and downstream adoption. Requires
+  2.2.2. Provide a strict Linux user-manager acceptance lane for success,
+  verifier failure, timeout escalation, interruption, OOM or resource-limit
+  failure, and concurrent exact-unit cleanup. Demonstrate both prover routes
+  and document the Netsuke integration boundary without importing its policy
+  defaults.
