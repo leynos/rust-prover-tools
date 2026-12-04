@@ -160,10 +160,13 @@ enforce resource ceilings between samples.
 
 ## Verification and adoption
 
-Exercise ownership, failure precedence, unavailable evidence, and monotonic
-timeout arithmetic with a scripted manager. Include a lost launch reply and a
-name collision. Any ambiguous ownership must be reported for recovery without
-stopping another attempt's unit.
+Use stateful property tests against a scripted manager. Generate sequences of
+launch replies, ownership checks, stops, collection, and name reuse, with
+interruptions and evidence failures between transitions. Check that the backend
+only stops or resets the matching attempt, that repeated cleanup of an absent
+unit succeeds, and that success requires terminal evidence. An evidence error
+must preserve the primary verifier failure. Include targeted cases for a lost
+launch reply, a name collision, and monotonic timeout arithmetic.
 
 Require a Linux integration lane with a real delegated user manager. Missing
 prerequisites fail that lane. Drive both public commands through successful and
