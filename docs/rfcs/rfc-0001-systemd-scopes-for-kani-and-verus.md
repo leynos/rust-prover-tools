@@ -66,10 +66,20 @@ run must never silently launch an uncontained verifier.
 For Kani, use the existing per-harness runtime budget as the scope deadline.
 Give systemd responsibility for enforcing that deadline. Keep the outside
 monitor for sampling, heartbeats, interrupts, and the host-memory watchdog.
-Send an early policy stop to the owned scope. Record the first requested stop
-and the manager's eventual observation independently if they race. Systemd
-starts the stop grace when it handles a stop, whether prompted by the runtime
-timer, the watchdog, or cancellation. For a live descendant that ignores
+Send an early policy stop to the owned scope. Record the first local stop
+request and the manager outcome independently. For Kani, keep the first
+attributable stop the reporter records. A confirmed manager runtime-limit stop
+maps to `timed-out` if recorded first. A watchdog request recorded first maps to
+`memory-exhausted`, even if the manager later reports a timeout. When both are
+available in the same monitor turn, process the confirmed runtime-limit stop
+first. Keep the existing mapping for local cancellation. A generic scope
+timeout can also come from stop escalation. Classify it as a runtime-limit stop
+only with evidence of that cause. Without an attributable stop, a failed or
+unavailable scope result is an infrastructure error. Preserve the manager
+result and any uncertainty in the scope evidence.
+
+Systemd starts the stop grace when it handles a stop, whether prompted by the
+runtime timer, the watchdog, or cancellation. For a live descendant that ignores
 `SIGTERM`, the escalation timer expires at the actual start of stopping plus
 the grace. A late runtime timer can shift that deadline past the nominal
 runtime plus grace. Bound the outside reporter's evidence and settlement wait
@@ -178,6 +188,11 @@ Exercise the backend against a scripted manager:
   either input cannot bring that deadline forward. A resistant descendant can
   be escalated after grace expiry for either stop cause. Reject invalid or
   unrepresentable budgets.
+- Exercise both observation orders for a Kani watchdog request and a confirmed
+  runtime-limit stop. Check that the selected status stays fixed. Include a
+  confirmed runtime-limit stop with no watchdog request, both observations in
+  the same monitor turn, and a watchdog stop whose escalation yields a generic
+  scope timeout.
 - Check every combination of verifier pass, failure or absence, manager
   success, timeout, OOM, other failure or absence, confirmed or unconfirmed
   cleanup, and a requested or observed resource stop. Only a verifier pass,
