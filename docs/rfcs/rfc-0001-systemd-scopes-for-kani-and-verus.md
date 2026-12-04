@@ -127,14 +127,12 @@ escalation only on evidence of the kill. Sample workload memory from the unit's
 own control group while it exists. Label host readings and the existing
 job-level cgroup readings separately.
 
-Keep the command's success decision distinct from these observations. A
-non-zero verifier exit, failed proof, observed resource stop, or unconfirmed
-teardown precludes success even when another source reports success. In routine
-mode a collected unit can have an unavailable manager result. Report that
-absence alongside the caller status and available evidence. In diagnostic mode,
-failure to obtain evidence required for a particular claim leaves that claim
-unverified. Preserve the primary verifier failure when a journal read or
-cleanup also fails.
+A scoped proof attempt passes only when the verifier passes, the manager
+reports a successful terminal scope result, and cleanup is confirmed. An
+observed or requested resource stop precludes success even if the caller exits
+zero. An unavailable terminal scope result is an infrastructure failure. Record
+the caller status and available evidence in that case. Preserve the primary
+verifier failure when a journal read or cleanup also fails.
 
 ### Integrate the prover adapters
 
@@ -184,8 +182,11 @@ following at the shared boundary:
   the scope's OOM result and writes its final evidence. A job-wide OOM counter
   alone cannot pass this check.
 - Cancellation and an injected capture failure both settle the owned unit.
-  Two concurrent attempts can finish independently. After a retained failure is
-  harvested, creating a new unit under its exact name confirms collection.
+  Two concurrent attempts can finish independently. Recreating a harvested unit
+  under its exact name confirms collection. Replaying the previous attempt's
+  cleanup while that name is reused leaves the new unit running.
+- A zero caller exit with a timeout or missing manager result never passes
+  the attempt.
 
 Document the opt-in commands, prerequisites, evidence interpretation, and
 recovery before Netsuke replaces its wrapper. Keep downstream adoption
