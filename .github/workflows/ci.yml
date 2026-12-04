@@ -30,15 +30,11 @@ jobs:
 
       - name: Check the CV-005 contracts
         run: make test-workflow-contracts
-      - name: Install Rust for Merman
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: '1.95.0'
-
       - name: Install Markdown diagram tooling
-        run: |
-          uv tool install nixie-cli==1.1.0
-          cargo +1.95.0 install merman-cli --version '=0.7.0' --locked
+        uses: leynos/shared-actions/.github/actions/install-nixie@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        with:
+          nixie-version: '1.1.0'
+          merman-version: '0.7.0'
 
       
       - name: Install CLI tools
