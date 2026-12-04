@@ -160,13 +160,25 @@ enforce resource ceilings between samples.
 
 ## Verification and adoption
 
-Use stateful property tests against a scripted manager. Generate sequences of
-launch replies, ownership checks, stops, collection, and name reuse, with
-interruptions and evidence failures between transitions. Check that the backend
-only stops or resets the matching attempt, that repeated cleanup of an absent
-unit succeeds, and that success requires terminal evidence. An evidence error
-must preserve the primary verifier failure. Include targeted cases for a lost
-launch reply, a name collision, and monotonic timeout arithmetic.
+Exercise the backend against a scripted manager:
+
+- Use a Hypothesis rule-based state machine to generate launches, collisions,
+  lost replies, stops, resets, collection, and name reuse. Interrupt the
+  sequence or inject evidence failures between transitions. Assert that every
+  stop or reset has the matching token and that repeated cleanup of an absent
+  unit succeeds. Keep targeted regressions for a lost reply and a reused name.
+- Generate runtime and stop-grace budgets and observations before, at, and after
+  expiry and escalation. For representable positive budgets, verify that the
+  escalation deadline is the start time plus the runtime and stop grace, that
+  increasing either budget cannot bring it forward, and that escalation can
+  occur only after a deadline stop has exhausted its grace. Validate rejection
+  of unrepresentable or invalid budgets.
+- Check every combination of verifier pass, failure or absence, manager
+  success, timeout, OOM, other failure or absence, confirmed or unconfirmed
+  cleanup, and a requested or observed resource stop. Only a verifier pass,
+  manager success, confirmed cleanup, and absence of a resource stop permit
+  success. Inject a secondary evidence or teardown error after a verifier
+  failure and check that the verifier failure remains primary.
 
 Require a Linux integration lane with a real delegated user manager. Missing
 prerequisites fail that lane. Drive both public commands through successful and
