@@ -199,6 +199,9 @@ ______________________________________________________________________
   commands.
 - [CLI design](docs/prover-tools-cli-design.md) — architecture, command
   construction, and test strategy.
+- [Systemd scopes RFC](docs/rfcs/rfc-0001-systemd-scopes-for-kani-and-verus.md)
+  — proposed execution controls, lifecycle evidence, and cleanup for Kani and
+  Verus proof runs.
 - [Developers' guide](docs/developers-guide.md) — adding prover workflows and
   writing command tests.
 - [Repository layout](docs/repository-layout.md) — where source, tests,
