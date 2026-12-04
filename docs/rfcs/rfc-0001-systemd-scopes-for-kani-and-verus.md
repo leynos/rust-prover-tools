@@ -48,10 +48,12 @@ Both commands accept the same explicit backend selection (proposed spelling
 preserves the current execution path. The policy supplies a finite runtime and
 stop grace and can request CPU quota, maximum memory and swap, task count, and
 I/O weight. Map these to `RuntimeMaxSec`, `TimeoutStopSec`, `CPUQuota`,
-`MemoryMax`, `MemorySwapMax`, `TasksMax`, and `IOWeight`. Permit zero swap.
-Treat nice level as a separate optional process setting. Validate units,
-ranges, and conflicting options before starting a proof. Repository budgets,
-proof lists, and log paths remain caller choices.
+`MemoryMax`, `MemorySwapMax`, `TasksMax`, and `IOWeight`. Permit zero swap. Set
+`OOMPolicy=kill` explicitly so an OOM kill of a solver child terminates the
+scope even when the user manager defaults to `continue`. Treat nice level as a
+separate optional process setting. Validate units, ranges, and conflicting
+options before starting a proof. Repository budgets, proof lists, and log paths
+remain caller choices.
 
 Launch through `systemd-run --user --scope` with an argument vector. Preserve
 argument boundaries, working directory, output streams, and the adapter's
@@ -72,32 +74,40 @@ subsequent wait for evidence and settlement separately.
 
 ### Own one attempt from launch to settlement
 
-1. Allocate a fresh unit name per attempt, including retries. Persist the
-   name, attempt identity, capture destination, and start time before launch.
-   Arm a cleanup guard before submitting the unit. Track whether the manager
-   created this unit for this attempt. Include an independent random ownership
-   token in its description and check it on an ambiguous launch reply. A name
-   collision is a launch failure and gives the caller no authority to stop the
-   existing unit.
+1. Allocate a fresh unit name and independent ownership token per attempt,
+   including retries. Persist both with the attempt identity, capture
+   destination, and start time before launch. Arm a cleanup guard before
+   submitting the unit. Put the token in the transient unit description. Start
+   the launcher behind a barrier. Acquire a manager reference on the reporting
+   process's persistent connection and verify the loaded scope's token before
+   releasing the verifier. On a lost launch reply, use the same identity check
+   to find any scope the manager created. A collision or unverified identity is
+   a launch failure.
 2. Stream the child pipes from outside the scope. Flush live evidence as it
    arrives. Preserve the verifier or launcher status even if writing the
    capture fails. Wait for both launcher exit and unit settlement. The launcher
-   can exit while the manager is still stopping descendants.
-3. For routine execution request `--collect`, which allows a failed scope to
-   unload. For diagnostics that require the manager's failure result, omit that
-   flag so a failed unit stays loaded for inspection. A successful unit can
-   still unload. Read properties only after confirming the unit is loaded, and
-   capture terminal properties before resetting it.
+   can exit while the manager is still stopping descendants. The reference
+   holds the unit through settlement and evidence capture, including for a
+   short-lived proof.
+3. For routine execution request `--collect`. Releasing the reference after
+   evidence capture allows the manager to unload the terminal unit. For
+   diagnostics requiring failed-unit inspection after reporter loss, omit that
+   flag so a failed unit stays loaded for recovery. Confirm the referenced
+   unit's identity and read terminal properties before releasing the reference
+   or resetting the unit.
 4. On completion, interruption, or a capture exception, finish cleanup by
-   exact unit name. Stop an owned active unit, poll to a bounded terminal
-   state, reap the launcher, and reset a still-loaded failed unit after
-   harvesting it. Confirm the unit has unloaded. Repeating cleanup for an
-   already absent owned unit succeeds. A failed query or expired wait leaves
+   exact unit name while holding the reference. Verify the persisted ownership
+   token before each stop or reset. Stop an owned active unit, poll to a
+   bounded terminal state, reap the launcher, and reset a still-loaded failed
+   unit in diagnostic mode after harvesting it. Release the reference and
+   confirm the owned unit has unloaded. Repeating cleanup for an already absent
+   owned unit succeeds. A token mismatch, failed query, or expired wait leaves
    cleanup unconfirmed and makes the run unsuccessful.
-5. If the reporter itself is killed, its guard cannot run. The manager's
-   runtime and stop grace still bound the workload. Use the persisted attempt
-   identity for diagnosis and exact-name recovery of a retained failed unit.
-   Routine execution and recovery must never reset all failed user units.
+5. If the reporter itself is killed, its connection closes and releases
+   the reference. The manager's runtime and stop grace still bound the
+   workload. For recovery of a retained unit, reacquire a reference and match
+   its token against the persisted attempt identity before performing the same
+   bounded cleanup.
 
 ### Record what each source can establish
 
@@ -160,14 +170,19 @@ stopping another attempt's unit.
 Require a Linux integration lane with a real delegated user manager. Missing
 prerequisites fail that lane. Drive both public commands through successful and
 failing proof fixtures, verify argument and solver propagation, and check the
-resulting attempt artefacts. Exercise the following at the shared boundary:
+resulting attempt artefacts. The lane must first demonstrate that an owned
+reference survives launcher exit and retains terminal properties with
+`--collect` for both a short-lived success and a deadline stop. Exercise the
+following at the shared boundary:
 
 - An ordinary exit of seven survives output capture and routine collection.
 - A cooperative payload stops at its deadline. A resistant child that calls
   `setsid()` is killed after the additional grace. Measure the unit lifetime
   from the manager's timestamps and verify no descendant survives.
-- A scoped memory limit stops the workload while the reporter can still write
-  its final evidence. A job-wide OOM counter alone cannot pass this check.
+- With manager default `OOMPolicy=continue`, a scoped memory limit kills an
+  allocating solver child and the rest of the workload. The reporter records
+  the scope's OOM result and writes its final evidence. A job-wide OOM counter
+  alone cannot pass this check.
 - Cancellation and an injected capture failure both settle the owned unit.
   Two concurrent attempts can finish independently. After a retained failure is
   harvested, creating a new unit under its exact name confirms collection.
@@ -178,7 +193,17 @@ conditional on a released version and a consumer test that exercises the chosen
 policy for each prover. Implementation tasks are in
 [roadmap step 2.2](../roadmap.md#22-systemd-scoped-proof-execution-for-kani-and-verus).
 
+## Recommendation
+
+Adopt the shared systemd backend for scoped runs of both provers. The scope
+enforces limits on the full workload, and the external reporter can still
+record the result and finish cleanup after a resource stop.
+
 [^1]: [Kani supervised execution](../kani-supervised-execution.md).
-[^2]: [Verus single-file invocation at the design baseline](https://github.com/leynos/rust-prover-tools/blob/1f79c67e98ba0587c5c1ce9e5060f5864b6ce27e/rust_prover_tools/verus/batch.py#L185-L191).
-[^3]: [Netsuke's scope controls and evidence](https://github.com/leynos/netsuke/blob/cbbb1dd94176968b792d1fbbde175afaac5b0360/docs/developers-guide.md#L8412-L8788)
-    and [the merged cleanup change](https://github.com/leynos/netsuke/pull/1191).
+[^2]: [Verus single-file invocation at the design baseline][verus-batch].
+[^3]: [Netsuke's scope controls and evidence][netsuke-controls] and
+    [the merged cleanup change][netsuke-cleanup].
+
+[verus-batch]: https://github.com/leynos/rust-prover-tools/blob/1f79c67e98ba0587c5c1ce9e5060f5864b6ce27e/rust_prover_tools/verus/batch.py#L185-L191
+[netsuke-controls]: https://github.com/leynos/netsuke/blob/cbbb1dd94176968b792d1fbbde175afaac5b0360/docs/developers-guide.md#L8412-L8788
+[netsuke-cleanup]: https://github.com/leynos/netsuke/pull/1191

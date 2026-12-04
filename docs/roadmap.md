@@ -105,18 +105,20 @@ Implement the proposed systemd scope capability described in the
 resource policy caller-configurable and opt-in, with lifecycle evidence and
 exact-unit cleanup shared by both prover integrations.
 
-- [ ] 2.2.1. Deliver the shared systemd scope backend. Requires 2.1.1. Provide
-  opt-in resource controls, unique unit ownership, bounded stop and cleanup,
-  routine collection, deferred failure inspection, interruption handling, and
-  durable caller, prover, scope, and journal evidence. Preserve distinct
-  meanings for verifier verdict, caller status, and systemd result.
-- [ ] 2.2.2. Integrate supervised Kani and Verus invocations. Requires 2.2.1.
-  Scope each Kani harness and each Verus proof-file invocation independently.
-  Preserve existing prover selection, per-invocation evidence, and result
-  accounting, and document Linux host prerequisites and configuration.
-- [ ] 2.2.3. Verify lifecycle behaviour and downstream adoption. Requires
-  2.2.2. Provide a strict Linux user-manager acceptance lane for success,
-  verifier failure, timeout escalation, interruption, OOM or resource-limit
-  failure, and concurrent exact-unit cleanup. Demonstrate both prover routes
-  and document the Netsuke integration boundary without importing its policy
-  defaults.
+- [ ] 2.2.1. Deliver the shared systemd scope library backend. Requires 2.1.1.
+  Provide an opt-in library API for resource controls, unique unit ownership,
+  bounded stop and cleanup, routine collection, deferred failure inspection,
+  interruption handling, and durable caller, prover, scope, and journal
+  evidence. Preserve distinct meanings for verifier verdict, caller status, and
+  systemd result. Keep command-line wiring in 2.2.2.
+- [ ] 2.2.2. Expose and integrate systemd controls in Kani and Verus commands.
+  Requires 2.2.1. Scope each Kani harness and Verus proof-file invocation
+  independently. Preserve existing prover selection, per-invocation evidence,
+  and result accounting. Document Linux host prerequisites and command
+  configuration. Leave hosted acceptance to 2.2.3.
+- [ ] 2.2.3. Verify Linux lifecycle behaviour and document downstream adoption.
+  Requires 2.2.2. Provide a strict Linux user-manager acceptance lane for
+  success, verifier failure, timeout escalation, interruption, OOM or
+  resource-limit failure, and concurrent exact-unit cleanup. Demonstrate both
+  command routes and document the Netsuke integration boundary. Netsuke's
+  production migration and project-specific policy values remain downstream.
