@@ -67,10 +67,13 @@ For Kani, use the existing per-harness runtime budget as the scope deadline.
 Give systemd responsibility for enforcing that deadline. Keep the outside
 monitor for sampling, heartbeats, interrupts, and the host-memory watchdog.
 Send an early policy stop to the owned scope. Record the first requested stop
-and the manager's eventual observation independently if they race. At the
-runtime limit the manager starts termination. A process that ignores the first
-signal can run through the additional stop grace before escalation. Bound the
-subsequent wait for evidence and settlement separately.
+and the manager's eventual observation independently if they race. Systemd
+starts the stop grace when it handles a stop, whether prompted by the runtime
+timer, the watchdog, or cancellation. For a live descendant that ignores
+`SIGTERM`, the escalation timer expires at the actual start of stopping plus
+the grace. A late runtime timer can shift that deadline past the nominal
+runtime plus grace. Bound the outside reporter's evidence and settlement wait
+separately.[^4]
 
 ### Own one attempt from launch to settlement
 
@@ -167,12 +170,14 @@ Exercise the backend against a scripted manager:
   sequence or inject evidence failures between transitions. Assert that every
   stop or reset has the matching token and that repeated cleanup of an absent
   unit succeeds. Keep targeted regressions for a lost reply and a reused name.
-- Generate runtime and stop-grace budgets and observations before, at, and after
-  expiry and escalation. For representable positive budgets, verify that the
-  escalation deadline is the start time plus the runtime and stop grace, that
-  increasing either budget cannot bring it forward, and that escalation can
-  occur only after a deadline stop has exhausted its grace. Validate rejection
-  of unrepresentable or invalid budgets.
+- Generate runtime and stop-grace budgets, actual stop initiation times, and
+  observations around grace expiry. Cover a runtime timer handled after its
+  nominal deadline and a watchdog stop handled before it. For a live,
+  non-cooperative workload undergoing a graceful stop, compute the escalation
+  deadline from the actual monotonic stop time plus the stop grace. Increasing
+  either input cannot bring that deadline forward. A resistant descendant can
+  be escalated after grace expiry for either stop cause. Reject invalid or
+  unrepresentable budgets.
 - Check every combination of verifier pass, failure or absence, manager
   success, timeout, OOM, other failure or absence, confirmed or unconfirmed
   cleanup, and a requested or observed resource stop. Only a verifier pass,
@@ -219,7 +224,9 @@ record the result and finish cleanup after a resource stop.
 [^2]: [Verus single-file invocation at the design baseline][verus-batch].
 [^3]: [Netsuke's scope controls and evidence][netsuke-controls] and
     [the merged cleanup change][netsuke-cleanup].
+[^4]: [systemd 254 scope timer and signal handling][systemd-scope].
 
 [verus-batch]: https://github.com/leynos/rust-prover-tools/blob/1f79c67e98ba0587c5c1ce9e5060f5864b6ce27e/rust_prover_tools/verus/batch.py#L185-L191
 [netsuke-controls]: https://github.com/leynos/netsuke/blob/cbbb1dd94176968b792d1fbbde175afaac5b0360/docs/developers-guide.md#L8412-L8788
 [netsuke-cleanup]: https://github.com/leynos/netsuke/pull/1191
+[systemd-scope]: https://github.com/systemd/systemd/blob/v254/src/core/scope.c
