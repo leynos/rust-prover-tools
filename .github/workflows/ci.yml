@@ -31,7 +31,7 @@ jobs:
       - name: Check the CV-005 contracts
         run: make test-workflow-contracts
       - name: Install Markdown diagram tooling
-        uses: leynos/shared-actions/.github/actions/install-nixie@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/install-nixie@a9e83dc3b9692e13912aeef001968007f99d232f
         with:
           nixie-version: '1.1.0'
           merman-version: '0.7.0'
@@ -50,7 +50,7 @@ jobs:
       - name: Install mdtablefix
         # `make check-fmt` runs `mdtablefix --check --git`; 0.6.0 is the
         # first release with `--check` and `--git`.
-        uses: leynos/shared-actions/.github/actions/install-mdtablefix@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/install-mdtablefix@a9e83dc3b9692e13912aeef001968007f99d232f
         with:
           version: "0.6.1"
 
@@ -104,7 +104,7 @@ jobs:
       # report is compared, not published.
       - name: Test and Measure Coverage
         if: github.event_name == 'pull_request'
-        uses: leynos/shared-actions/.github/actions/generate-coverage@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/generate-coverage@a9e83dc3b9692e13912aeef001968007f99d232f
         with:
           language: python
           python-source: ./rust_prover_tools
