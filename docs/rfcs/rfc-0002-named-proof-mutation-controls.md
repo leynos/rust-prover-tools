@@ -92,11 +92,12 @@ selected proof actually executed. A completed mutant that verifies is a
 declared obligation, with no unexpected failure. Keep the following
 distinctions in the report:
 
-- `baseline-failed`: the clean attempt did not establish the target.
+- `baseline-failed`: a completed clean attempt did not establish the target.
 - `invalid-mutant`: the patch cannot apply or the changed tree cannot build.
 - `wrong-failure`: a completed proof rejects a different or extra obligation.
 - `inconclusive`: setup, unsupported tools or output, no proof execution,
-  incomplete capture, interruption, or resource limits prevent a verdict.
+  incomplete capture, interruption, or resource limits prevent a verdict,
+  including an incomplete baseline.
 
 Record a reason and attempt stage independently of the verdict. An admission
 wait diagnosed by the supervisor is not solver time or a kill; an unattributed
