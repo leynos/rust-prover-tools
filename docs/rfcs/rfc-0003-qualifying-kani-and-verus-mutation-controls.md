@@ -57,7 +57,9 @@ Run the same selected proof file, solver, and verification arguments in both
 trees. Require a positive verified count for the baseline, a selection that
 actually includes the intended claim, and no errors. A partial run is valid
 only if explicitly selected for both attempts and its target is evidenced; zero
-verified with zero errors never passes the baseline.
+verified with zero errors never passes the baseline. A zero-verified,
+zero-error baseline is `inconclusive` under [RFC 0002], not `baseline-failed`,
+because no selected proof executed.
 
 For the mutant require a complete summary, one failing function, and an
 attributable proof diagnostic at the declared contract region, with no

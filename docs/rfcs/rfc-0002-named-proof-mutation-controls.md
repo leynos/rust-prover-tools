@@ -89,15 +89,18 @@ A control is eligible only after an attributable baseline pass with the
 selected proof actually executed. A completed mutant that verifies is a
 `survived` result, not proof that the change is equivalent. A mutation is
 `killed` only when the selected prover executes the target and rejects the
-declared obligation, with no unexpected failure. Keep the following
-distinctions in the report:
+declared obligation, with no unexpected failure. Each selected control receives
+exactly one verdict. Keep the following distinctions in the report:
 
-- `baseline-failed`: a completed clean attempt did not establish the target.
+- `baseline-failed`: a completed clean attempt executed the selected proof and
+  did not establish the target.
 - `invalid-mutant`: the patch cannot apply or the changed tree cannot build.
 - `wrong-failure`: a completed proof rejects a different or extra obligation.
 - `inconclusive`: setup, unsupported tools or output, no proof execution,
   incomplete capture, interruption, or resource limits prevent a verdict,
-  including an incomplete baseline.
+  including an incomplete baseline. A completed attempt with no proof
+  execution, such as a baseline with zero verified items and zero errors, is
+  inconclusive.
 
 Record a reason and attempt stage independently of the verdict. An admission
 wait diagnosed by the supervisor is not solver time or a kill; an unattributed
