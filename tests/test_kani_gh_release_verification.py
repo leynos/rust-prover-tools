@@ -143,6 +143,10 @@ class _ServedRelease:
             return (self.document(), "", 0)
         if args[:2] == ["api", f"repos/{REPOSITORY}/git/ref/tags/{producer.TAG}"]:
             return (_object("commit", TAG_COMMIT), "", 0)
+        if args[1].startswith(f"repos/{REPOSITORY}/releases?"):
+            # The observation also reads the list for a second release of the
+            # tag; this double serves the one release the tag endpoint reports.
+            return ("[]", "", 0)
         if args[:2] == ["release", "download"]:
             name = args[args.index("--pattern") + 1]
             directory = pathlib.Path(args[args.index("--dir") + 1])

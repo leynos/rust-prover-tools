@@ -71,27 +71,40 @@ _RELEASE_QUERY: typ.Final[str] = (
 )
 
 
-def _find_tag(records: list[object], tag: str) -> ObservedRelease | None:
-    """Return the one listed release whose tag matches, or `None` when absent.
-
-    Two releases that carry one tag are refused rather than resolved by picking
-    one: the run that created the second did so because the first was not yet
-    visible, and acting on either would hide that. The identifiers are named so
-    the owner can delete the extra draft deliberately.
-    """
-    matches = [
+def _tag_matches(records: list[object], tag: str) -> list[ObservedRelease]:
+    """Return every listed release whose tag matches."""
+    return [
         candidate
         for candidate in (parse_release(item) for item in records)
         if candidate.tag == tag
     ]
-    if len(matches) > 1:
-        ids = ", ".join(str(match.release_id) for match in matches)
+
+
+def _single_release(
+    tag: str,
+    by_tag: ObservedRelease | None,
+    listed: list[ObservedRelease],
+) -> ObservedRelease | None:
+    """Return the one release that carries `tag`, or `None` when none does.
+
+    Two releases that carry one tag are refused rather than resolved by picking
+    one: the run that created the second did so because the first was not yet
+    visible, and acting on either would hide that. A published release that the
+    tag endpoint reports and a draft that only the list shows are two releases
+    too, so both sources are read. The identifiers are named so the owner can
+    delete the extra draft deliberately.
+    """
+    found = {match.release_id: match for match in listed}
+    if by_tag is not None:
+        found.setdefault(by_tag.release_id, by_tag)
+    if len(found) > 1:
+        ids = ", ".join(str(release_id) for release_id in sorted(found, key=str))
         msg = (
-            f"{len(matches)} releases carry tag {tag!r} (release ids {ids}); "
+            f"{len(found)} releases carry tag {tag!r} (release ids {ids}); "
             "refusing to choose one. Delete the extra draft, then run again"
         )
         raise ProverToolError(msg)
-    return matches[0] if matches else None
+    return by_tag or next(iter(found.values()), None)
 
 
 def _object_document(document: object, field: str) -> tuple[str, str]:
@@ -155,9 +168,9 @@ class GhReleaseApi:
         cannot authenticate anything, and only `verify` may claim it did. A
         digest the API volunteers is reported as metadata, never as evidence.
         """
-        observed = self._observe_by_tag(tag)
-        if observed is None:
-            observed = self._observe_by_list(tag)
+        observed = _single_release(
+            tag, self._observe_by_tag(tag), self._list_matches(tag)
+        )
         tag_commit = self._tag_commit(tag)
         if observed is None:
             return ObservedRelease(exists=False, is_draft=False, tag_commit=tag_commit)
@@ -233,19 +246,23 @@ class GhReleaseApi:
             raise ProverToolError(msg)
         return typ.cast("list[object]", items)
 
-    def _observe_by_list(self, tag: str) -> ObservedRelease | None:
-        """Search the bounded release list, which is where drafts are visible."""
+    def _list_matches(self, tag: str) -> list[ObservedRelease]:
+        """Read the whole bounded release list for releases carrying `tag`.
+
+        The list is where drafts are visible, and it is read to its end even
+        after a match: a second release for the tag may sit on a later page,
+        and the tag endpoint never shows a draft at all.
+        """
+        matches: list[ObservedRelease] = []
         for page in range(1, _RELEASE_PAGE_LIMIT + 1):
             records = self._list_page(page)
-            found = _find_tag(records, tag)
-            if found is not None:
-                return found
+            matches.extend(_tag_matches(records, tag))
             if len(records) < _RELEASE_PAGE_SIZE:
-                return None
+                return matches
         msg = (
-            f"release list reached its {_RELEASE_PAGE_LIMIT}-page bound without "
-            f"finding {tag}; raise the bound deliberately after reviewing older "
-            "releases"
+            f"release list reached its {_RELEASE_PAGE_LIMIT}-page bound before "
+            f"its end while searching for {tag}; raise the bound deliberately "
+            "after reviewing older releases"
         )
         raise ProverToolError(msg)
 

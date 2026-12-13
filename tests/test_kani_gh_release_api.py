@@ -376,7 +376,7 @@ def test_observe_is_a_query_that_downloads_nothing(cmd_mox: CmdMox) -> None:
     )
     cmd_mox.stub("gh").runs(server.handle)
     observed = GhReleaseApi().observe(fixtures.TAG)
-    assert [call[0] for call in server.calls] == ["api", "api"], (
+    assert [call[0] for call in server.calls] == ["api", "api", "api"], (
         "the observation transferred bytes"
     )
     assert not observed.provenance_verified, (

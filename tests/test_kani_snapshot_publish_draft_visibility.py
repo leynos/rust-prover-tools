@@ -76,3 +76,37 @@ def test_a_visible_draft_costs_no_extra_observation(tmp_path: pathlib.Path) -> N
         visibility=VisibilityWait(attempts=6, delay_seconds=1.0, sleep=waited.append),
     )
     assert not waited, "a draft that was already visible must not be waited for"
+
+
+def test_a_lost_create_response_waits_for_the_draft_it_may_have_made(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A create that landed but reported a failure is never followed by another.
+
+    The response is lost, so the run holds no release id, and the list lags the
+    draft as well. The run must wait for the draft instead of reading the silence
+    as absence.
+    """
+    api = FakeReleaseApi()
+    api.observe_lag = 2
+    api.fail_next("create_draft", after=True)
+    decision = publish_release(
+        fixtures.request(tmp_path), api, visibility=_visibility(attempts=6)
+    )
+    assert decision.action is ReleaseAction.NOOP, "the publication did not converge"
+    assert api.created == 1, f"{api.created} drafts were created for one tag"
+    assert api.uploads == sorted(fixtures.PAYLOADS)
+
+
+def test_a_create_that_reported_a_failure_and_left_nothing_stops_the_run(
+    tmp_path: pathlib.Path,
+) -> None:
+    """With no id and no draft in sight the run stops, naming what it cannot know."""
+    api = FakeReleaseApi()
+    api.fail_next("create_draft", after=False)
+    with pytest.raises(ProverToolError, match=r"before reporting a release id"):
+        publish_release(
+            fixtures.request(tmp_path), api, visibility=_visibility(attempts=3)
+        )
+    assert api.created == 0, "the failed create must not have landed"
+    assert not api.uploads

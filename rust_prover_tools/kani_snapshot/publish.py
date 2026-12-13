@@ -106,8 +106,8 @@ def _run_steps(
         if isinstance(advanced, ReleaseDecision):
             return observed, publish_attempted, advanced
         publish_attempted = publish_attempted or advanced.write_attempted
-        if advanced.created_release_id is not None:
-            created = CreatedDraft(request.expected.tag, advanced.created_release_id)
+        if advanced.created is not None:
+            created = advanced.created
         observed = advanced.observed
     return observed, publish_attempted, None
 

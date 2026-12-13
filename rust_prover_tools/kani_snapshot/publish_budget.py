@@ -33,6 +33,7 @@ from rust_prover_tools.kani_snapshot.release_policy import (
 )
 
 if typ.TYPE_CHECKING:
+    from rust_prover_tools.kani_snapshot.publish_observation import CreatedDraft
     from rust_prover_tools.kani_snapshot.publish_request import PublicationRequest
     from rust_prover_tools.observability import OperationSpan
 
@@ -65,15 +66,15 @@ class StepOutcome:
         Whether the irreversible call was entered. A call that was entered may
         have landed even when it reported a failure, so a budget that ends here
         cannot say that nothing happened.
-    created_release_id : int | None
-        The identifier of a draft this step created. The run carries it so the
-        next reading of a release list that lags the write is waited on, not
-        taken for absence.
+    created : CreatedDraft | None
+        The draft this step asked GitHub to create, with its identifier when the
+        call reported one. The run carries it so the next reading of a release
+        list that lags the write is waited on, not taken for absence.
     """
 
     observed: ObservedRelease | None = None
     write_attempted: bool = False
-    created_release_id: int | None = None
+    created: CreatedDraft | None = None
 
 
 def decide_exhausted(

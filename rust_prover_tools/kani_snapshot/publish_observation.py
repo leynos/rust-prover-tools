@@ -66,19 +66,20 @@ class VisibilityWait:
 
 @dc.dataclass(frozen=True)
 class CreatedDraft:
-    """A draft this run created, as GitHub reported it.
+    """A draft this run asked GitHub to create.
 
     Attributes
     ----------
     tag : str
         Tag the draft was created for.
-    release_id : int
+    release_id : int | None
         Identifier from the create response, the one fact a lagging release list
-        cannot withhold.
+        cannot withhold. `None` when the call failed transiently: the draft may
+        or may not exist, and the run cannot tell which.
     """
 
     tag: str
-    release_id: int
+    release_id: int | None = None
 
 
 def state_key(observed: ObservedRelease) -> tuple[object, ...]:
@@ -206,6 +207,10 @@ def await_created(
     create a second draft, so the run observes again, a bounded number of times,
     until the draft appears.
 
+    A create call that failed transiently reports no identifier, so the draft may
+    or may not exist; the same wait applies, and running out of it stops the run
+    instead of creating a draft that could duplicate one that landed.
+
     A reading that shows any release is returned unchanged for the policy to
     judge; only absence is waited on.
 
@@ -214,7 +219,7 @@ def await_created(
     api : ReleaseApi
         Adapter that reads release state.
     created : CreatedDraft
-        The draft this run created, by tag and identifier.
+        The draft this run asked for, by tag and, when known, identifier.
     observed : ObservedRelease
         The reading the run holds.
     wait : VisibilityWait
@@ -241,10 +246,18 @@ def await_created(
             continue
     if observed.exists:
         return observed
+    if created.release_id is None:
+        msg = (
+            f"a create call for {created.tag} failed before reporting a release "
+            f"id, and no release is visible after {wait.attempts} observations; "
+            "it may have landed, so refusing to create a draft that could "
+            "duplicate it. Check the repository's releases for a draft with this "
+            "tag, then run again"
+        )
+        raise ProverToolError(msg)
     msg = (
         f"release {created.release_id} was created for {created.tag} but is not "
         f"visible after {wait.attempts} observations; refusing to create a second "
-        "draft. "
-        "Check the repository's releases for a draft with this tag"
+        "draft. Check the repository's releases for a draft with this tag"
     )
     raise ProverToolError(msg)

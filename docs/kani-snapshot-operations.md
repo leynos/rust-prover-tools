@@ -297,8 +297,13 @@ created a moment ago may not be listed yet. The publisher keeps the identifier
 from the create response and, while a reading shows no release, observes again
 up to ten times, two seconds apart, instead of creating another draft. If the
 draft is still not visible after that, the run fails naming the release id and
-creates nothing more. If a tag has two releases, the publisher refuses and
-names both ids; delete the extra draft, then run again.
+creates nothing more. A create call that fails before reporting an id may still
+have landed, so the run waits the same way and then stops, naming the tag,
+instead of creating a draft that could duplicate it; run again once the
+repository's releases show what happened. The duplicate check reads the tag
+endpoint and every page of the release list, so a published release beside a
+draft of the same tag, or two drafts on different pages, is refused too. The
+publisher names the ids; delete the extra draft, then run again.
 
 If recovery is refused, inspect the release with `gh release view <tag>` and
 choose a new publication identity rather than deleting or rewriting a tag.
