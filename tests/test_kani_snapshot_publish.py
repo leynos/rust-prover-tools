@@ -162,7 +162,10 @@ def test_a_placeholder_left_by_an_interrupted_upload_is_replaced(
 
 
 @pytest.mark.parametrize("digests_visible", [True, False], ids=["hashed", "unhashed"])
-@pytest.mark.parametrize("operation", ["observe", "create_draft", "upload", "publish"])
+# A transient `create_draft` failure is left out: it reports no release id, so
+# the run waits for the draft and stops rather than recover by creating again;
+# `test_kani_snapshot_publish_draft_visibility` covers both of its outcomes.
+@pytest.mark.parametrize("operation", ["observe", "upload", "publish"])
 @pytest.mark.parametrize("after", [False, True], ids=["before", "after"])
 def test_a_transient_failure_never_duplicates_publication(
     tmp_path: pathlib.Path,

@@ -17,6 +17,7 @@ the loop, and hands that module the facts it needs to describe the ending.
 
 from __future__ import annotations
 
+import dataclasses as dc
 import logging
 import typing as typ
 
@@ -27,7 +28,12 @@ from rust_prover_tools.kani_snapshot.publish_budget import (
     decide_exhausted,
     uncertain_after_write,
 )
-from rust_prover_tools.kani_snapshot.publish_observation import observe_or_keep
+from rust_prover_tools.kani_snapshot.publish_observation import (
+    CreatedDraft,
+    VisibilityWait,
+    await_created,
+    observe_or_keep,
+)
 from rust_prover_tools.kani_snapshot.publish_request import PublicationRequest
 from rust_prover_tools.kani_snapshot.publish_steps import advance
 from rust_prover_tools.kani_snapshot.release_policy import (
@@ -54,24 +60,41 @@ _LOGGER = logging.getLogger(__name__)
 _MAX_STEPS: typ.Final[int] = 16
 
 
+@dc.dataclass(frozen=True)
+class _Limits:
+    """How far a run may go: observed steps, and the wait for its own draft."""
+
+    max_steps: int
+    visibility: VisibilityWait
+
+
 def _run_steps(
     request: PublicationRequest,
     api: ReleaseApi,
-    max_steps: int,
+    limits: _Limits,
 ) -> tuple[ObservedRelease | None, bool, ReleaseDecision | None]:
     """Apply policy step by step until the state converges or the budget ends.
 
     Returns the newest reading the run holds, whether any step entered the
     publish call, and the `NOOP` decision when the state converged.
+
+    Once this run has created the draft it holds the identifier GitHub assigned,
+    and every later reading is checked against it: a reading that still shows
+    no release is a list that has not caught up, so it is waited on before the
+    policy sees it. The policy would otherwise read the silence as absence and
+    create a second draft.
     """
     observed: ObservedRelease | None = None
+    created: CreatedDraft | None = None
     publish_attempted = False
-    for step in range(1, max_steps + 1):
+    for step in range(1, limits.max_steps + 1):
         try:
             observed = observe_or_keep(api, request.expected.tag, observed)
             if observed is None:
                 log_event(_LOGGER, "kani.snapshot.publish.deferred", step=step)
                 continue
+            if created is not None:
+                observed = await_created(api, created, observed, limits.visibility)
             advanced = advance(api, request, observed, step)
         except ProverToolError as exc:
             # A later step's failure cannot be reported as though the write
@@ -83,6 +106,8 @@ def _run_steps(
         if isinstance(advanced, ReleaseDecision):
             return observed, publish_attempted, advanced
         publish_attempted = publish_attempted or advanced.write_attempted
+        if advanced.created is not None:
+            created = advanced.created
         observed = advanced.observed
     return observed, publish_attempted, None
 
@@ -90,11 +115,11 @@ def _run_steps(
 def _converge(
     request: PublicationRequest,
     api: ReleaseApi,
-    max_steps: int,
+    limits: _Limits,
     span: OperationSpan,
 ) -> ReleaseDecision:
     """Apply policy to successive observations until publication converges."""
-    observed, publish_attempted, converged = _run_steps(request, api, max_steps)
+    observed, publish_attempted, converged = _run_steps(request, api, limits)
     if converged is not None:
         span.finish("noop")
         return converged
@@ -112,7 +137,7 @@ def _converge(
     if decision is not None:
         return decision
     span.finish("not_converged")
-    msg = f"publication did not converge after {max_steps} observed steps"
+    msg = f"publication did not converge after {limits.max_steps} observed steps"
     raise ProverToolError(msg)
 
 
@@ -152,6 +177,7 @@ def publish_release(
     api: ReleaseApi,
     *,
     max_steps: int = _MAX_STEPS,
+    visibility: VisibilityWait | None = None,
 ) -> ReleaseDecision:
     """Drive an immutable release from its current state to publication.
 
@@ -163,6 +189,9 @@ def publish_release(
         Adapter that reads and writes release state.
     max_steps : int
         Maximum observed transitions before the attempt is refused.
+    visibility : VisibilityWait | None
+        How long to wait for a draft this run created to appear in a reading;
+        defaults to ten observations two seconds apart.
 
     Returns
     -------
@@ -173,9 +202,11 @@ def publish_release(
     ------
     ProverToolError
         Raised for a local asset mismatch, an unreconcilable conflict, a state
-        that does not converge within `max_steps`, or a budget that ended on a
+        that does not converge within `max_steps`, a draft this run created that
+        stays invisible past the bounded wait, or a budget that ended on a
         publish that could not be confirmed.
     """
     with operation_span(_LOGGER, "kani.snapshot.publish") as span:
         require_local_assets(request)
-        return _converge(request, api, max_steps, span)
+        limits = _Limits(max_steps, visibility or VisibilityWait())
+        return _converge(request, api, limits, span)

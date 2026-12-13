@@ -54,8 +54,9 @@ def test_create_draft_builds_a_draft_prerelease_at_the_builder_commit(
         "draft=true",
         "-F",
         "prerelease=true",
-    ).returns(stdout="{}")
-    GhReleaseApi().create_draft(fixtures.expected())
+    ).returns(stdout='{"id": 4242}')
+    created = GhReleaseApi().create_draft(fixtures.expected())
+    assert created == 4242, "the identifier GitHub assigned was not carried back"
 
 
 def test_publish_makes_the_release_public_without_marking_it_latest(
@@ -375,7 +376,7 @@ def test_observe_is_a_query_that_downloads_nothing(cmd_mox: CmdMox) -> None:
     )
     cmd_mox.stub("gh").runs(server.handle)
     observed = GhReleaseApi().observe(fixtures.TAG)
-    assert [call[0] for call in server.calls] == ["api", "api"], (
+    assert [call[0] for call in server.calls] == ["api", "api", "api"], (
         "the observation transferred bytes"
     )
     assert not observed.provenance_verified, (

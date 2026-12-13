@@ -242,10 +242,11 @@ def release_json(
     draft: bool,
     assets: list[dict[str, object]] | None = None,
     body_text: str | None = body(),
+    release_id: int = 4242,
 ) -> str:
     """Return one release API document as `gh --jq` would print it."""
     return json.dumps({
-        "id": 4242,
+        "id": release_id,
         "tag_name": TAG,
         "draft": draft,
         "target_commitish": BUILDER,

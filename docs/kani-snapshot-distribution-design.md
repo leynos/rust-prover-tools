@@ -797,7 +797,11 @@ and leave the incomplete draft for manual diagnosis. Bounded retries within one
 attempt can resume; a GitHub rerun increments the attempt and therefore
 requires a new revision unless reconciliation finds the exact already-published
 release from the previous attempt. A publication timeout is resolved by reading
-state and validating it, not blindly repeating writes.
+state and validating it, not blindly repeating writes. The release list is
+eventually consistent, so the run carries the identifier from the create
+response: a reading that shows no release after this run created one is waited
+on, within a bound, rather than decided as absence, and is a failure if it
+persists. More than one release for a tag is refused, naming the ids.
 
 An upload interrupted after GitHub created its asset record leaves a name
 reserved by a record of zero bytes and no digest. GitHub refuses a second

@@ -24,7 +24,7 @@ from rust_prover_tools.kani_snapshot.publish_budget import (
     StepOutcome,
     uncertain_after_write,
 )
-from rust_prover_tools.kani_snapshot.publish_observation import settle
+from rust_prover_tools.kani_snapshot.publish_observation import CreatedDraft, settle
 from rust_prover_tools.kani_snapshot.release_policy import (
     ObservedAsset,
     ObservedRelease,
@@ -167,14 +167,11 @@ def _apply(
     decision: ReleaseDecision,
     observed: ObservedRelease,
 ) -> ObservedRelease | None:
-    """Perform one step other than publication.
+    """Perform one step other than publication or draft creation.
 
     Returns the observation a hash or verification completed, or `None` when
     the step changed server state and the caller must observe again.
     """
-    if decision.action is ReleaseAction.CREATE_DRAFT:
-        api.create_draft(request.expected)
-        return None
     if decision.action is ReleaseAction.DISCARD_PLACEHOLDER:
         _discard(api, request, decision.discards)
         return None
@@ -246,6 +243,24 @@ def _log_transient(action: ReleaseAction) -> None:
     log_event(_LOGGER, "kani.snapshot.publish.transient", action=action.value)
 
 
+def _create(api: ReleaseApi, request: PublicationRequest) -> StepOutcome:
+    """Create the draft, keeping what the run will need to recognise it.
+
+    The identifier is the one fact a lagging list cannot withhold, so it is kept
+    from the response. A call that fails transiently may still have landed, so
+    the run keeps the attempt without an identifier and waits for the draft
+    rather than deciding to create another from an absent reading.
+    """
+    tag = request.expected.tag
+    try:
+        return StepOutcome(
+            created=CreatedDraft(tag, api.create_draft(request.expected))
+        )
+    except ReleaseTransientError:
+        _log_transient(ReleaseAction.CREATE_DRAFT)
+        return StepOutcome(created=CreatedDraft(tag))
+
+
 def _perform(
     api: ReleaseApi,
     request: PublicationRequest,
@@ -262,6 +277,10 @@ def _perform(
     try:
         if decision.action is ReleaseAction.PUBLISH:
             return _publish(api, request, observed)
+        if decision.action is ReleaseAction.CREATE_DRAFT:
+            # The identifier is the one thing a lagging list cannot tell the
+            # run later, so it is kept from the response.
+            return _create(api, request)
         return StepOutcome(observed=_apply(api, request, decision, observed))
     except ReleaseTransientError:
         _log_transient(decision.action)

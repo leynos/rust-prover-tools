@@ -179,7 +179,7 @@ class FakeGitHub:
         self.body = next(
             value.removeprefix("body=") for value in args if value.startswith("body=")
         )
-        return ("{}", "", 0)
+        return (json.dumps({"id": 4242}), "", 0)
 
     def _publish(self) -> tuple[str, str, int]:
         """Answer a publication call, refusing an incomplete draft."""
