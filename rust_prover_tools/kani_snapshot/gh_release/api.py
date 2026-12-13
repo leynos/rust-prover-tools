@@ -72,12 +72,26 @@ _RELEASE_QUERY: typ.Final[str] = (
 
 
 def _find_tag(records: list[object], tag: str) -> ObservedRelease | None:
-    """Return the listed release whose tag matches, or `None` when absent."""
-    for item in records:
-        candidate = parse_release(item)
-        if candidate.tag == tag:
-            return candidate
-    return None
+    """Return the one listed release whose tag matches, or `None` when absent.
+
+    Two releases that carry one tag are refused rather than resolved by picking
+    one: the run that created the second did so because the first was not yet
+    visible, and acting on either would hide that. The identifiers are named so
+    the owner can delete the extra draft deliberately.
+    """
+    matches = [
+        candidate
+        for candidate in (parse_release(item) for item in records)
+        if candidate.tag == tag
+    ]
+    if len(matches) > 1:
+        ids = ", ".join(str(match.release_id) for match in matches)
+        msg = (
+            f"{len(matches)} releases carry tag {tag!r} (release ids {ids}); "
+            "refusing to choose one. Delete the extra draft, then run again"
+        )
+        raise ProverToolError(msg)
+    return matches[0] if matches else None
 
 
 def _object_document(document: object, field: str) -> tuple[str, str]:
@@ -263,9 +277,14 @@ class GhReleaseApi:
         """
         return hash_assets(self._repository, tag, observed, names)
 
-    def create_draft(self, expected: ExpectedRelease) -> None:
-        """Create a draft pre-release that records its run and build inputs."""
-        gh(
+    def create_draft(self, expected: ExpectedRelease) -> int:
+        """Create a draft pre-release and return the identifier GitHub assigned.
+
+        The identifier comes from the create response, not from a later lookup,
+        because the release list may not show the draft for a moment after it
+        exists; the run carries it to tell "not visible yet" from "absent".
+        """
+        stdout = gh(
             (
                 "gh",
                 "api",
@@ -293,6 +312,11 @@ class GhReleaseApi:
             ),
             timeout_seconds=TRANSFER_TIMEOUT_SECONDS,
         )
+        created = require_mapping(decoded(stdout), "created release").get("id")
+        if not isinstance(created, int) or isinstance(created, bool):
+            msg = "the create response did not report a release identifier"
+            raise ProverToolError(msg)
+        return created
 
     def discard(self, tag: str, asset: ObservedAsset) -> None:
         """Delete one asset record that holds no uploaded bytes.

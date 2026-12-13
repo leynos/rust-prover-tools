@@ -292,6 +292,14 @@ run and attempt. The publisher re-observes the draft before writing:
   refused; do not adopt it.
 - Missing assets may be added; existing bytes are never replaced.
 
+A run creates its draft once. GitHub's release list can lag a write, so a draft
+created a moment ago may not be listed yet. The publisher keeps the identifier
+from the create response and, while a reading shows no release, observes again
+up to ten times, two seconds apart, instead of creating another draft. If the
+draft is still not visible after that, the run fails naming the release id and
+creates nothing more. If a tag has two releases, the publisher refuses and
+names both ids; delete the extra draft, then run again.
+
 If recovery is refused, inspect the release with `gh release view <tag>` and
 choose a new publication identity rather than deleting or rewriting a tag.
 

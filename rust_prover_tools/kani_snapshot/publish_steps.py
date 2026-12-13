@@ -167,14 +167,11 @@ def _apply(
     decision: ReleaseDecision,
     observed: ObservedRelease,
 ) -> ObservedRelease | None:
-    """Perform one step other than publication.
+    """Perform one step other than publication or draft creation.
 
     Returns the observation a hash or verification completed, or `None` when
     the step changed server state and the caller must observe again.
     """
-    if decision.action is ReleaseAction.CREATE_DRAFT:
-        api.create_draft(request.expected)
-        return None
     if decision.action is ReleaseAction.DISCARD_PLACEHOLDER:
         _discard(api, request, decision.discards)
         return None
@@ -262,6 +259,10 @@ def _perform(
     try:
         if decision.action is ReleaseAction.PUBLISH:
             return _publish(api, request, observed)
+        if decision.action is ReleaseAction.CREATE_DRAFT:
+            # The identifier is the one thing a lagging list cannot tell the
+            # run later, so it is kept from the response.
+            return StepOutcome(created_release_id=api.create_draft(request.expected))
         return StepOutcome(observed=_apply(api, request, decision, observed))
     except ReleaseTransientError:
         _log_transient(decision.action)

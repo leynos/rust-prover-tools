@@ -151,7 +151,7 @@ class ReleaseApi(typ.Protocol):
         """
         ...
 
-    def create_draft(self, expected: ExpectedRelease) -> None:
+    def create_draft(self, expected: ExpectedRelease) -> int:
         """Create a draft release at the expected builder commit.
 
         Parameters
@@ -159,6 +159,12 @@ class ReleaseApi(typ.Protocol):
         expected : ExpectedRelease
             Identity to create, including the run marker and build-input
             fingerprint recorded in the release body.
+
+        Returns
+        -------
+        int
+            The identifier GitHub assigned, so the run can tell a draft that is
+            not visible yet from one that was never created.
 
         Raises
         ------

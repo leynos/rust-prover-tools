@@ -94,12 +94,12 @@ def test_a_state_that_never_converged_reaches_the_run_log(
 ) -> None:
     """A spent budget reports its outcome, not only the exception class.
 
-    Every step creates a draft the next observation cannot see, so publication
+    Every step uploads assets the next observation cannot find, so publication
     runs out of steps. The failure event must carry that outcome beside the
     exception's class name, which is the difference between "it broke" and "it
     ran out of steps".
     """
-    api = fixtures.PhantomDraftApi()
+    api = fixtures.PhantomUploadApi()
     _publish_subcommand(monkeypatch, kani_publish_fixtures.request(tmp_path), api, 3)
 
     assert _run_publish() == 1, "the failure was not reported to the job"

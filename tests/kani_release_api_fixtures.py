@@ -66,6 +66,11 @@ class FakeReleaseApi:
         self.discards: list[str] = []
         self.hashes: list[str] = []
         self.failures: dict[str, int] = {}
+        #: Observations after a create that still report the release absent,
+        #: because GitHub's release list lags a draft created a moment ago.
+        self.observe_lag = 0
+        self._lagging_observations = 0
+        self.created = 0
 
     def fail_next(self, operation: str, *, after: bool = False) -> None:
         """Inject one transient failure around the next `operation` call."""
@@ -104,6 +109,10 @@ class FakeReleaseApi:
     def observe(self, tag: str) -> ObservedRelease:
         """Return the stored state, with digests computed from stored bytes."""
         self._enter("observe")
+        if self._lagging_observations:
+            self._lagging_observations -= 1
+            self._leave("observe")
+            return ObservedRelease(exists=False, is_draft=False)
         if not self.exists:
             self._leave("observe")
             return ObservedRelease(exists=False, is_draft=False)
@@ -134,11 +143,20 @@ class FakeReleaseApi:
         self._leave("observe")
         return result
 
-    def create_draft(self, expected: ExpectedRelease) -> None:
-        """Create the draft state recording the inputs it was created from."""
+    def create_draft(self, expected: ExpectedRelease) -> int:
+        """Create the draft state and return the identifier GitHub assigns.
+
+        A second draft for the same tag is what the lagging list lets a naive
+        publisher create, so the double counts creations for a test to assert
+        on, and the observation that follows stays absent for `observe_lag`
+        calls.
+        """
         self._enter("create_draft")
         self.place_draft(fingerprint=expected.input_fingerprint)
+        self.created += 1
+        self._lagging_observations = self.observe_lag
         self._leave("create_draft")
+        return 99
 
     def place_draft(self, *, fingerprint: str = FINGERPRINT) -> None:
         """Create the draft state directly, as a previous attempt would have."""
