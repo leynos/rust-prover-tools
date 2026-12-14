@@ -791,7 +791,7 @@ below 2 MiB.
 
 | Version | Target                      | Bundle bytes | Bundle MiB | Bundle SHA-256                                                     | Frontend bytes | Frontend SHA-256                                                   |
 | ------- | --------------------------- | ------------ | ---------- | ------------------------------------------------------------------ | -------------- | ------------------------------------------------------------------ |
-| 0.67.0  | `x86_64-unknown-linux-gnu`  | 143387767    | 136.7      | `3b5f7afd3b51603ee720db7bc1bc4fe46b5a4f5d36daad9939c4b4c658b51ac0` | 508164         | `1fbfd86a68b2917d97124d0fabacc5d78d3537d007d6968c4064f27b35e9d18e` |
+| 0.67.0  | `x86_64-unknown-linux-gnu`  | 143387767    | 136.7      | `3b5f7afd3b51603ee720db7bc1bc4fe46b5a4f5d36daad9939c4b4c658b51ac0` | 508280         | `1fbfd86a68b2917d97124d0fabacc5d78d3537d007d6968c4064f27b35e9d18e` |
 | 0.67.0  | `aarch64-unknown-linux-gnu` | 137826806    | 131.4      | `974128f44dd43618a06d21e5fe6d9ff67188de5986fe0bc57b534b0e4639efb9` | 468780         | `bbc9e39f8cbbef694c38a9cfb56f8afad0533e2135236c163f5f11412e65e698` |
 | 0.67.0  | `x86_64-apple-darwin`       | 109597412    | 104.5      | `e394c3d940ed9df4f67ef5388c5612f1bf63e671670b193844d6b59c92544bc9` | 498142         | `31f8aae6ff3483e02ceba420f6c557b6ca16c5ccd46fd9d0fde16fa08a18b56d` |
 | 0.67.0  | `aarch64-apple-darwin`      | 104168339    | 99.3       | `7fd0b71130aa37bd1e346eba675aad09e9b66e4b383f707fc657330ceb29eeec` | 468347         | `316061b92334895190ff5426f5526c866b080cca08b40f641b0b91a17688f352` |
