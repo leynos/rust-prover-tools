@@ -119,7 +119,7 @@ def _kani_release(
 _KANI_067_LINUX_X86_64 = _kani_release(
     "0.67.0",
     "x86_64-unknown-linux-gnu",
-    frontend_sha256="ed2bafc239b834e14c6b66fc4838e342e3bc0b814e548e72ea30e84f83dc0974",
+    frontend_sha256="1fbfd86a68b2917d97124d0fabacc5d78d3537d007d6968c4064f27b35e9d18e",
     bundle_sha256="3b5f7afd3b51603ee720db7bc1bc4fe46b5a4f5d36daad9939c4b4c658b51ac0",
 )
 
