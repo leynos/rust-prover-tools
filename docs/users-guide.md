@@ -33,8 +33,11 @@ registry entry: Linux and macOS on x86_64 or aarch64. The qualified versions
 are Kani 0.67.0 and 0.68.0. On Linux x86_64:
 
 1. Select the `(version, target)` release record and download its
-   cargo-quickinstall frontend archive and matching Kani native bundle,
-   verifying both publisher-pinned SHA-256 digests.
+   frontend archive and matching Kani native bundle, verifying both pinned
+   SHA-256 digests. The 0.67.0 Linux x86_64 frontend comes from this
+   repository's immutable `kani-frontend-0.67.0-r1` release and needs glibc
+   2.39 or newer (Ubuntu 24.04); the other frontends still come from
+   cargo-quickinstall.
 2. Extract only the `cargo-kani` and `kani` executables into
    `$CARGO_HOME/bin` (or `~/.cargo/bin` when `CARGO_HOME` is unset).
 3. Run `cargo kani setup --use-local-bundle <bundle>`.

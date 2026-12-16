@@ -1,7 +1,7 @@
 """Prebuilt Kani binary installation.
 
 The installer selects a version- and target-indexed release record, downloads
-the cargo-quickinstall frontend and the matching Kani native bundle, verifies
+the pinned frontend archive and the matching Kani native bundle, verifies
 both pinned SHA-256 digests, extracts only the `cargo-kani` and `kani`
 executables, and then runs `cargo kani setup` with the verified local bundle.
 The post-install version probe must report the selected release version.

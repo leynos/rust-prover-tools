@@ -65,10 +65,32 @@ kani-verifier-<version>-x86_64-unknown-linux-gnu.tar.gz
    with a title naming the Kani version. Never edit an asset after upload.
 6. Give the digest to the follow-up change that pins it.
 
-## Follow-up
+## The hosted release
 
-A second change pins the published digest, points the frontend URL at the
-release, and removes the cargo-quickinstall URL. There is no fallback: if the
-hosted asset is missing or its digest differs, the install fails with a message
-naming the asset and the expected digest. Consumers then repin to the new
-rust-prover-tools revision once. Until that change lands, the current pin stays.
+`kani-frontend-0.67.0-r1` is published and immutable. Its archive has the
+SHA-256 digest
+`b348f060fb266ebaefc43cc7ee8e4764f09f6b340e0ffbc198ad193904f28de9`, which
+`rust_prover_tools.binary_assets` pins, and a GitHub artefact attestation names
+`build-kani-frontend.yml` on `main` as its builder. The installer fetches the
+0.67.0 Linux x86_64 frontend from it and nothing else: there is no fallback to
+cargo-quickinstall. If the asset is missing or its digest differs, the install
+fails with the download or digest error naming the asset and the pinned digest.
+
+The digest is the one the hosted workflow produced. A build elsewhere gives
+different bytes (a different GCC links different object code), so the hosted
+digest is the reference and a local rebuild is not expected to match it.
+
+### glibc baseline
+
+The hosted build runs on Ubuntu 24.04, so its executables reference glibc 2.39
+symbols (`pidfd_spawnp`, `pidfd_getpid`). The cargo-quickinstall binaries
+needed only glibc 2.16. A consumer job must therefore run on Ubuntu 24.04 or
+newer, such as `ubuntu-24.04` or `ubuntu-latest`. The Z3 build the installer
+fetches already needs glibc 2.39, so this adds no new floor for jobs that
+install both.
+
+## Remaining frontends
+
+Only the 0.67.0 Linux x86_64 frontend is hosted so far. The other qualified
+targets and Kani 0.68.0 still use cargo-quickinstall assets pinned by digest.
+Hosting them means one workflow dispatch, one release and one pin change each.
