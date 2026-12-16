@@ -133,13 +133,15 @@ Preserve signal exit semantics after reporting where possible. Do not emit a
 success report when evidence cannot be saved.
 
 The classifier is a small total function over attempt records, so a
-property-based test over generated records should assert that every attempt
-yields exactly one verdict, that `inconclusive` wins whenever capture is
-incomplete, the run is interrupted, or a resource limit applies, and that the
-stage order above is respected. If the classifier is implemented in Rust, a
-bounded model check with Kani or a Verus proof may state the single-verdict and
-precedence rules as obligations rather than restating them. Keep the
-example-based fixtures for the named outcome cases.
+property-based test over generated records should assert that every selected
+control receives exactly one verdict when the suite finishes, that
+`inconclusive` wins whenever capture is incomplete, the run is interrupted, or
+a resource limit applies, and that the stage order above is respected. A
+passing baseline and any other intermediate stage produce no verdict of their
+own; only the first stage that decides a control reports one. If the classifier
+is implemented in Rust, a bounded model check with Kani or a Verus proof may
+state the single-verdict and precedence rules as obligations rather than
+restating them. Keep the example-based fixtures for the named outcome cases.
 
 ## Alternatives considered
 
