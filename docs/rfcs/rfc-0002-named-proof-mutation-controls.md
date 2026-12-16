@@ -117,6 +117,11 @@ the report:
   `invalid-mutant` takes precedence over `wrong-failure`, because an
   unattributable failure cannot establish which obligation was rejected.
 
+Interruption and resource-limit precedence applies only to controls that have
+not already been decided. A verdict already recorded for an earlier control
+survives when a later control is interrupted or exhausts the suite budget; only
+the undecided controls become `inconclusive` or `not started`.
+
 Record a reason and attempt stage independently of the verdict. An admission
 wait diagnosed by the supervisor is not solver time or a kill; an unattributed
 timeout stays a timeout. Do not require a compile-admission integration for the
@@ -135,13 +140,15 @@ success report when evidence cannot be saved.
 The classifier is a small total function over attempt records, so a
 property-based test over generated records should assert that every selected
 control receives exactly one verdict when the suite finishes, that
-`inconclusive` wins whenever capture is incomplete, the run is interrupted, or
-a resource limit applies, and that the stage order above is respected. A
-passing baseline and any other intermediate stage produce no verdict of their
-own; only the first stage that decides a control reports one. If the classifier
-is implemented in Rust, a bounded model check with Kani or a Verus proof may
-state the single-verdict and precedence rules as obligations rather than
-restating them. Keep the example-based fixtures for the named outcome cases.
+`inconclusive` wins for any undecided control whenever capture is incomplete,
+the run is interrupted, or a resource limit applies, that a verdict already
+recorded for another control is preserved, and that the stage order above is
+respected. A passing baseline and any other intermediate stage produce no
+verdict of their own; only the first stage that decides a control reports one.
+If the classifier is implemented in Rust, a bounded model check with Kani or a
+Verus proof may state the single-verdict and precedence rules as obligations
+rather than restating them. Keep the example-based fixtures for the named
+outcome cases.
 
 ## Alternatives considered
 
