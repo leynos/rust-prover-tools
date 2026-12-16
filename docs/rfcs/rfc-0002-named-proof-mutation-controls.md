@@ -98,9 +98,10 @@ exactly one verdict. Keep the following distinctions in the report:
 - `wrong-failure`: a completed proof rejects a different or extra obligation.
 - `inconclusive`: setup, unsupported tools or output, no proof execution,
   incomplete capture, interruption, or resource limits prevent a verdict,
-  including an incomplete baseline. A completed attempt with no proof
-  execution, such as a baseline with zero verified items and zero errors, is
-  inconclusive.
+  including an incomplete baseline. Beyond those, a completed baseline with no
+  proof execution, such as zero verified items and zero errors, is
+  inconclusive. A mutant that cannot build stays `invalid-mutant` even though
+  no proof ran on it.
 
 Record a reason and attempt stage independently of the verdict. An admission
 wait diagnosed by the supervisor is not solver time or a kill; an unattributed
