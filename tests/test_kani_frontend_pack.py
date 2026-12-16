@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import os
+import subprocess
+import sys
 import tarfile
 import typing as typ
 
 import pytest
 
+import rust_prover_tools.kani_frontend_pack as pack_module
 from rust_prover_tools.errors import ProverToolError
 from rust_prover_tools.kani_archive import extract_frontend
 from rust_prover_tools.kani_frontend_pack import ARCHIVE_MTIME, main, pack_frontend
@@ -114,3 +118,82 @@ def test_main_prints_the_digest_and_reports_failure(
     (bin_dir / "kani").unlink()
     assert main([str(bin_dir), str(archive)]) == 1
     assert "kani" in capsys.readouterr().err
+
+
+def test_pack_refuses_a_directory_in_place_of_an_executable(tmp_path: Path) -> None:
+    """A directory named like a member is not a regular file."""
+    bin_dir = _bin_dir(tmp_path)
+    (bin_dir / "kani").unlink()
+    (bin_dir / "kani").mkdir()
+    with pytest.raises(ProverToolError, match="not a regular file"):
+        pack_frontend(bin_dir, tmp_path / "frontend.tar.gz")
+    assert main([str(bin_dir), str(tmp_path / "frontend.tar.gz")]) == 1
+
+
+def test_pack_enforces_the_member_size_limit_at_its_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A member at the limit packs, and one byte more is refused by name."""
+    monkeypatch.setattr(pack_module, "KANI_FRONTEND_MEMBER_MAX_BYTES", 10)
+    bin_dir = _bin_dir(tmp_path, kani=b"x" * 10)
+    (bin_dir / "cargo-kani").write_bytes(b"y" * 10)
+    pack_frontend(bin_dir, tmp_path / "ok.tar.gz")
+    (bin_dir / "kani").write_bytes(b"x" * 11)
+    with pytest.raises(ProverToolError, match=r"kani is 11 bytes.*10-byte"):
+        pack_frontend(bin_dir, tmp_path / "big.tar.gz")
+
+
+def test_pack_sorts_members_whatever_the_input_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The archive lists members sorted even if the names arrive reversed."""
+    monkeypatch.setattr(pack_module, "KANI_FRONTEND_MEMBERS", ("kani", "cargo-kani"))
+    archive = tmp_path / "frontend.tar.gz"
+    pack_frontend(_bin_dir(tmp_path), archive)
+    with tarfile.open(archive, "r:gz") as tar:
+        assert tar.getnames() == ["cargo-kani", "kani"]
+
+
+def test_pack_reports_an_unreadable_executable(tmp_path: Path) -> None:
+    """A read failure is a packing error, not a traceback."""
+    bin_dir = _bin_dir(tmp_path)
+    (bin_dir / "kani").chmod(0)
+    if os.access(bin_dir / "kani", os.R_OK):
+        pytest.skip("the test user can read a mode 0 file")
+    with pytest.raises(ProverToolError, match="cannot read"):
+        pack_frontend(bin_dir, tmp_path / "frontend.tar.gz")
+    assert main([str(bin_dir), str(tmp_path / "frontend.tar.gz")]) == 1
+
+
+def test_pack_reports_an_unwritable_output(tmp_path: Path) -> None:
+    """A write failure is a packing error and the command exits 1."""
+    output = tmp_path / "missing-directory" / "frontend.tar.gz"
+    with pytest.raises(ProverToolError, match="cannot write"):
+        pack_frontend(_bin_dir(tmp_path), output)
+    assert main([str(tmp_path / "bin"), str(output)]) == 1
+
+
+def test_command_line_end_to_end(tmp_path: Path) -> None:
+    """`python -m` prints the digest, writes a usable archive, and fails on error."""
+    bin_dir = _bin_dir(tmp_path)
+    archive = tmp_path / "frontend.tar.gz"
+    command = [sys.executable, "-m", "rust_prover_tools.kani_frontend_pack"]
+    done = subprocess.run(
+        [*command, str(bin_dir), str(archive)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0
+    assert done.stdout.strip() == hashlib.sha256(archive.read_bytes()).hexdigest()
+    extract_frontend(archive, tmp_path / "install")
+    (bin_dir / "kani").unlink()
+    failed = subprocess.run(
+        [*command, str(bin_dir), str(archive)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert failed.returncode == 1
+    assert "kani" in failed.stderr
+    assert not failed.stdout

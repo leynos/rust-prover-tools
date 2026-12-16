@@ -33,15 +33,23 @@ runs only from `main` in `leynos/rust-prover-tools`.
   deterministic archive: sorted members, uid and gid 0, a fixed modification
   time, mode `0755`, no PAX headers, and a gzip header with no timestamp or
   name. The run fails if the two digests differ.
-- Each executable must report the requested version.
-- A separate job holding the only write token creates a GitHub artifact
+- The checks live in `tools/kani-frontend/verify.sh`, which the tests run
+  against stub inputs. They compare the two digests, require cargo's install
+  record to name exactly the requested `kani-verifier` version, and require the
+  archive members to equal the built executables byte for byte. The script does
+  not run the executables: `cargo-kani --version` starts first-time setup,
+  which downloads the Kani bundle on a clean runner.
+- A separate job holding the only write token creates a GitHub artefact
   attestation (build provenance) for the archive. No key is managed.
 - The archive and its `.sha256` file are uploaded as a run artefact. The
   workflow creates no tag and no release.
 
-The archive keeps the name `kani-verifier-<version>-x86_64-unknown-linux-gnu`
-`.tar.gz` and the two-member layout, so the existing extractor reads it
-unchanged.
+The archive keeps its name and its two-member layout, so the existing extractor
+reads it unchanged. The name has this form:
+
+```plaintext
+kani-verifier-<version>-x86_64-unknown-linux-gnu.tar.gz
+```
 
 ## Publishing a release (by hand)
 

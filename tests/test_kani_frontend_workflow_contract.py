@@ -95,15 +95,32 @@ def test_toolchain_is_an_exact_release_read_from_a_file(
     assert "dtolnay" not in script
 
 
-def test_build_runs_twice_and_fails_on_disagreement(
+def test_build_installs_locked_twice_and_hands_checks_to_the_script(
     workflow: dict[str, typ.Any],
 ) -> None:
-    """Two builds from separate target directories are compared."""
-    script = "\n".join(step.get("run", "") for step in _steps(workflow))
+    """Both rounds install with `--locked`; the checks run from the script."""
+    build = {step.get("name"): step for step in workflow["jobs"]["build"]["steps"]}
+    script = build["Build and pack twice"]["run"]
     assert "for round in one two" in script
+    assert re.search(r"^\s*cargo install --locked kani-verifier ", script, re.MULTILINE)
     assert "target-$round" in script
-    assert "the two builds disagree" in script
-    assert "--locked" in script
+    compare = build["Compare the builds and check what was packed"]
+    assert "tools/kani-frontend/verify.sh build" in compare["run"]
+    attest = {step.get("name"): step for step in workflow["jobs"]["attest"]["steps"]}
+    check = attest["Check the archive still has the built digest"]
+    assert "tools/kani-frontend/verify.sh archive" in check["run"]
+
+
+def test_attestation_follows_the_build_and_the_digest_check(
+    workflow: dict[str, typ.Any],
+) -> None:
+    """The attestation needs the build and runs only after the digest check."""
+    attest = workflow["jobs"]["attest"]
+    assert attest["needs"] == "build"
+    names = [step.get("name") for step in attest["steps"]]
+    assert names.index("Check the archive still has the built digest") < names.index(
+        "Attest the archive"
+    )
 
 
 def test_workflow_publishes_nothing(workflow: dict[str, typ.Any]) -> None:

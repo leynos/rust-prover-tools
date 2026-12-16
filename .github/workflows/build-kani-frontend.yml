@@ -94,36 +94,15 @@ jobs:
               "$root/bin" "out-$round/$name" > "out-$round/sha256"
           done
           echo "NAME=$name" >> "$GITHUB_ENV"
-      - name: Compare the two digests
+      - name: Compare the builds and check what was packed
         id: compare
-        run: |
-          set -euo pipefail
-          one="$(cat out-one/sha256)"
-          two="$(cat out-two/sha256)"
-          if [[ "$one" != "$two" ]]; then
-            echo "the two builds disagree: $one and $two" >&2
-            exit 1
-          fi
-          mkdir -p release
-          cp "out-one/$NAME" "release/$NAME"
-          (cd release && sha256sum "$NAME" > "$NAME.sha256")
-          echo "sha256=$one" >> "$GITHUB_OUTPUT"
-          echo "archive=$NAME" >> "$GITHUB_OUTPUT"
-      - name: Smoke test the built executables
         env:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          mkdir smoke
-          tar -xzf "release/$NAME" -C smoke
-          for tool in cargo-kani kani; do
-            output="$("smoke/$tool" --version)"
-            echo "$tool: $output"
-            if [[ "$output" != *"$VERSION"* ]]; then
-              echo "$tool did not report version $VERSION" >&2
-              exit 1
-            fi
-          done
+          tools/kani-frontend/verify.sh build "$VERSION" "$NAME" \
+            "$RUNNER_TEMP/build-one" "$RUNNER_TEMP/build-two" \
+            out-one out-two release >> "$GITHUB_OUTPUT"
       - name: Upload the archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -145,6 +124,12 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - name: Check out the checker at the recorded commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: tools/kani-frontend
       - name: Download the archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -154,13 +139,7 @@ jobs:
         env:
           ARCHIVE: ${{ needs.build.outputs.archive }}
           EXPECTED: ${{ needs.build.outputs.sha256 }}
-        run: |
-          set -euo pipefail
-          actual="$(sha256sum "release/$ARCHIVE" | cut -d' ' -f1)"
-          if [[ "$actual" != "$EXPECTED" ]]; then
-            echo "archive digest $actual differs from the built digest $EXPECTED" >&2
-            exit 1
-          fi
+        run: tools/kani-frontend/verify.sh archive "release/$ARCHIVE" "$EXPECTED"
       - name: Attest the archive
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
         with:

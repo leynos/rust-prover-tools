@@ -63,21 +63,27 @@ def pack_frontend(bin_dir: Path, output: Path) -> str:
     Raises
     ------
     ProverToolError
-        A required executable is missing, is not a regular file, or exceeds
-        the installer's per-member size limit.
+        A required executable is missing, is not a regular file, exceeds the
+        installer's per-member size limit, or cannot be read, or the archive
+        cannot be written.
     """
     contents = {name: _read_member(bin_dir, name) for name in KANI_FRONTEND_MEMBERS}
     payload = _tar_bytes(contents)
     # `filename=""` and `mtime=0` keep the gzip header free of the build's
-    # output name and clock.
-    with (
-        output.open("wb") as raw,
-        gzip.GzipFile(
-            filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=9
-        ) as compressed,
-    ):
+    # output name and clock. The digest is taken from the bytes written, not
+    # from a second read of the file.
+    archive = io.BytesIO()
+    with gzip.GzipFile(
+        filename="", mode="wb", fileobj=archive, mtime=0, compresslevel=9
+    ) as compressed:
         compressed.write(payload)
-    return hashlib.sha256(output.read_bytes()).hexdigest()
+    data = archive.getvalue()
+    try:
+        output.write_bytes(data)
+    except OSError as exc:
+        msg = f"cannot write the Kani frontend archive '{output}': {exc}"
+        raise ProverToolError(msg) from exc
+    return hashlib.sha256(data).hexdigest()
 
 
 def _read_member(bin_dir: Path, name: str) -> bytes:
@@ -86,14 +92,18 @@ def _read_member(bin_dir: Path, name: str) -> bytes:
     if not path.is_file():
         msg = f"cannot pack the Kani frontend: {path} is not a regular file"
         raise ProverToolError(msg)
-    data = path.read_bytes()
-    if len(data) > KANI_FRONTEND_MEMBER_MAX_BYTES:
-        msg = (
-            f"cannot pack the Kani frontend: {path} is {len(data)} bytes, above "
-            f"the installer's {KANI_FRONTEND_MEMBER_MAX_BYTES}-byte member limit"
-        )
-        raise ProverToolError(msg)
-    return data
+    try:
+        size = path.stat().st_size
+        if size > KANI_FRONTEND_MEMBER_MAX_BYTES:
+            msg = (
+                f"cannot pack the Kani frontend: {path} is {size} bytes, above "
+                f"the installer's {KANI_FRONTEND_MEMBER_MAX_BYTES}-byte member limit"
+            )
+            raise ProverToolError(msg)
+        return path.read_bytes()
+    except OSError as exc:
+        msg = f"cannot read {path} for the Kani frontend archive: {exc}"
+        raise ProverToolError(msg) from exc
 
 
 def _tar_bytes(contents: cabc.Mapping[str, bytes]) -> bytes:
