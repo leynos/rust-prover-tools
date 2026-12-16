@@ -90,7 +90,17 @@ selected proof actually executed. A completed mutant that verifies is a
 `survived` result, not proof that the change is equivalent. A mutation is
 `killed` only when the selected prover executes the target and rejects the
 declared obligation, with no unexpected failure. Each selected control receives
-exactly one verdict. Keep the following distinctions in the report:
+exactly one verdict.
+
+Evaluate each control in a fixed stage order, and stop at the first stage that
+produces a verdict: baseline attempt, then mutant preparation, then mutant
+attempt. A control whose baseline attempts exhausted their limits without a
+pass is `baseline-failed` or `inconclusive` and its mutant is never prepared,
+so an unapplied patch cannot also be reported for it. A control that passes its
+baseline and whose patch then cannot apply or build is `invalid-mutant` without
+a mutant proof attempt. Only a control that reaches the mutant attempt can be
+`killed`, `wrong-failure`, or `survived`. Keep the following distinctions in
+the report:
 
 - `baseline-failed`: a completed clean attempt executed the selected proof and
   did not establish the target.
@@ -103,7 +113,9 @@ exactly one verdict. Keep the following distinctions in the report:
   inconclusive. A mutant that cannot build stays `invalid-mutant` even though
   no proof ran on it. `inconclusive` takes precedence over the other categories
   when a verdict cannot be trusted: an attempt with incomplete capture is
-  inconclusive even if its proof also failed.
+  inconclusive even if its proof also failed. Within the mutant attempt,
+  `invalid-mutant` takes precedence over `wrong-failure`, because an
+  unattributable failure cannot establish which obligation was rejected.
 
 Record a reason and attempt stage independently of the verdict. An admission
 wait diagnosed by the supervisor is not solver time or a kill; an unattributed
@@ -119,6 +131,15 @@ exit status zero for all selected controls killed; use one for invalid inputs
 or setup before a run, and two for a completed report with any non-kill.
 Preserve signal exit semantics after reporting where possible. Do not emit a
 success report when evidence cannot be saved.
+
+The classifier is a small total function over attempt records, so a
+property-based test over generated records should assert that every attempt
+yields exactly one verdict, that `inconclusive` wins whenever capture is
+incomplete, the run is interrupted, or a resource limit applies, and that the
+stage order above is respected. If the classifier is implemented in Rust, a
+bounded model check with Kani or a Verus proof may state the single-verdict and
+precedence rules as obligations rather than restating them. Keep the
+example-based fixtures for the named outcome cases.
 
 ## Alternatives considered
 

@@ -90,6 +90,13 @@ for costly error paths. Verify unchanged source and cleanup after unsuccessful
 attempts. Publish the invocation and interpretation in the users' guide. A
 pilot blocked by tool qualification stays open and reports why.
 
+Because both pilots share one verdict classifier, test that classifier beyond
+the named cases. A property-based test over generated attempt records should
+assert the single-verdict rule, the `inconclusive` precedence, and the stage
+order from [RFC 0002] §3. Where the classifier is implemented in Rust, a Kani
+bounded model check or a Verus proof can carry the same rules as obligations.
+Keep the per-case fixtures in both lanes as the readable specification.
+
 Keep the first lanes opt-in and bounded using the consumers' existing tool and
 runner policy. Compare against the current local commands before replacing
 them. [Shared Actions #592] owns reusable CI policy and reporting across heavy
