@@ -1,0 +1,113 @@
+"""Contract tests for the Kani frontend build workflow.
+
+The workflow produces an archive whose digest the installer will pin, so the
+properties that make that digest trustworthy are asserted here: a manual
+trigger only, no write token outside the attestation job, actions pinned by
+commit SHA, a toolchain read from a repository file, a double build that fails
+on disagreement, and no step that creates a tag or a release.
+"""
+
+from __future__ import annotations
+
+import re
+import typing as typ
+from pathlib import Path
+
+import pytest
+import yaml
+
+from tests.conftest import IS_MUTMUT_SANDBOX
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "build-kani-frontend.yml"
+TOOLCHAIN = REPO_ROOT / "tools" / "kani-frontend" / "rust-toolchain.toml"
+SHA_PIN = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+
+pytestmark = pytest.mark.skipif(
+    IS_MUTMUT_SANDBOX,
+    reason="mutmut's mutants/ sandbox does not copy .github/",
+)
+
+
+@pytest.fixture(scope="module")
+def workflow() -> dict[str, typ.Any]:
+    """Return the parsed workflow document."""
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+
+
+def _triggers(workflow: dict[str, typ.Any]) -> dict[str, typ.Any]:
+    """Return the `on` mapping, which YAML 1.1 parses under the key `True`."""
+    return workflow.get("on", workflow.get(True))
+
+
+def _steps(workflow: dict[str, typ.Any]) -> list[dict[str, typ.Any]]:
+    """Return every step of every job."""
+    return [step for job in workflow["jobs"].values() for step in job["steps"]]
+
+
+def test_trigger_is_manual_only(workflow: dict[str, typ.Any]) -> None:
+    """Only `workflow_dispatch` starts the workflow."""
+    assert set(_triggers(workflow)) == {"workflow_dispatch"}
+
+
+def test_default_permissions_are_empty(workflow: dict[str, typ.Any]) -> None:
+    """Nothing is granted unless a job asks for it."""
+    assert workflow["permissions"] == {}
+
+
+def test_only_the_attest_job_can_write_attestations(
+    workflow: dict[str, typ.Any],
+) -> None:
+    """The source-building job holds no write or OIDC token."""
+    assert workflow["jobs"]["build"]["permissions"] == {"contents": "read"}
+    assert workflow["jobs"]["attest"]["permissions"] == {
+        "attestations": "write",
+        "contents": "read",
+        "id-token": "write",
+    }
+
+
+def test_build_is_limited_to_the_canonical_main_ref(
+    workflow: dict[str, typ.Any],
+) -> None:
+    """An attestation is only produced from the canonical repository's main."""
+    condition = workflow["jobs"]["build"]["if"]
+    assert "github.repository == 'leynos/rust-prover-tools'" in condition
+    assert "github.ref == 'refs/heads/main'" in condition
+
+
+def test_every_action_is_pinned_by_commit_sha(workflow: dict[str, typ.Any]) -> None:
+    """No action reference floats on a tag or branch."""
+    references = [step["uses"] for step in _steps(workflow) if "uses" in step]
+    assert references
+    assert [ref for ref in references if not SHA_PIN.match(ref)] == []
+
+
+def test_toolchain_is_an_exact_release_read_from_a_file(
+    workflow: dict[str, typ.Any],
+) -> None:
+    """The channel comes from the repository file and must be exact."""
+    channel = re.search(r'^channel = "([^"]+)"$', TOOLCHAIN.read_text(), re.MULTILINE)
+    assert channel is not None
+    assert re.fullmatch(r"\d+\.\d+\.\d+", channel.group(1))
+    script = "\n".join(step.get("run", "") for step in _steps(workflow))
+    assert "tools/kani-frontend/rust-toolchain.toml" in script
+    assert "dtolnay" not in script
+
+
+def test_build_runs_twice_and_fails_on_disagreement(
+    workflow: dict[str, typ.Any],
+) -> None:
+    """Two builds from separate target directories are compared."""
+    script = "\n".join(step.get("run", "") for step in _steps(workflow))
+    assert "for round in one two" in script
+    assert "target-$round" in script
+    assert "the two builds disagree" in script
+    assert "--locked" in script
+
+
+def test_workflow_publishes_nothing(workflow: dict[str, typ.Any]) -> None:
+    """No step creates a tag or release, and none falls back to quickinstall."""
+    script = "\n".join(step.get("run", "") for step in _steps(workflow)).lower()
+    for forbidden in ("gh release", "git tag", "git push", "quickinstall"):
+        assert forbidden not in script
