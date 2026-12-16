@@ -1,0 +1,7 @@
+# The toolchain that builds the hosted Kani frontend archive. The build
+# workflow installs exactly this channel and refuses a floating one, so the
+# archive's digest depends on a file in the repository and not on whichever
+# stable release a runner happens to carry.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
