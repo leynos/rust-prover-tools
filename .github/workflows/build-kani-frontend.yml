@@ -80,6 +80,9 @@ jobs:
             exit 1
           fi
           name="kani-verifier-${VERSION}-${TARGET}.tar.gz"
+          # Hosted runners do not export CARGO_HOME; cargo then uses ~/.cargo.
+          cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+          rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
           for round in one two; do
             root="$RUNNER_TEMP/build-$round"
             # Separate target directories prove the digest does not depend on
@@ -87,7 +90,7 @@ jobs:
             CARGO_INCREMENTAL=0 \
             CARGO_PROFILE_RELEASE_STRIP=symbols \
             CARGO_TARGET_DIR="$RUNNER_TEMP/target-$round" \
-            RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$RUNNER_TEMP/target-$round=/target" \
+            RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$rustup_home=/rustup --remap-path-prefix=$RUNNER_TEMP/target-$round=/target" \
               cargo install --locked kani-verifier --version "$VERSION" --root "$root"
             mkdir -p "out-$round"
             uv run --frozen --no-dev python -m rust_prover_tools.kani_frontend_pack \

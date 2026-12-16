@@ -57,10 +57,13 @@ kani-verifier-<version>-x86_64-unknown-linux-gnu.tar.gz
 2. Download the run artefact and verify it:
    `gh attestation verify <archive> --repo leynos/rust-prover-tools`.
 3. Check `sha256sum -c <archive>.sha256`.
-4. Create the release and upload the archive:
+4. Before the first release, turn on immutable releases in the repository
+   settings (a repository owner's setting), so a published asset can never be
+   replaced in place, which is the fault this work removes.
+5. Create the release and upload the archive:
    `gh release create kani-frontend-<version>-r1 <archive> <archive>.sha256`
    with a title naming the Kani version. Never edit an asset after upload.
-5. Give the digest to the follow-up change that pins it.
+6. Give the digest to the follow-up change that pins it.
 
 ## Follow-up
 

@@ -104,6 +104,12 @@ def test_build_installs_locked_twice_and_hands_checks_to_the_script(
     assert "for round in one two" in script
     assert re.search(r"^\s*cargo install --locked kani-verifier ", script, re.MULTILINE)
     assert "target-$round" in script
+    # Hosted runners export neither variable, and the script runs under `set -u`.
+    assert 'cargo_home="${CARGO_HOME:-$HOME/.cargo}"' in script
+    assert 'rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"' in script
+    assert "--remap-path-prefix=$cargo_home=/cargo" in script
+    assert "--remap-path-prefix=$rustup_home=/rustup" in script
+    assert "$CARGO_HOME" not in script
     compare = build["Compare the builds and check what was packed"]
     assert "tools/kani-frontend/verify.sh build" in compare["run"]
     attest = {step.get("name"): step for step in workflow["jobs"]["attest"]["steps"]}
