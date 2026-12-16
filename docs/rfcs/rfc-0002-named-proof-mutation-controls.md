@@ -101,7 +101,9 @@ exactly one verdict. Keep the following distinctions in the report:
   including an incomplete baseline. Beyond those, a completed baseline with no
   proof execution, such as zero verified items and zero errors, is
   inconclusive. A mutant that cannot build stays `invalid-mutant` even though
-  no proof ran on it.
+  no proof ran on it. `inconclusive` takes precedence over the other categories
+  when a verdict cannot be trusted: an attempt with incomplete capture is
+  inconclusive even if its proof also failed.
 
 Record a reason and attempt stage independently of the verdict. An admission
 wait diagnosed by the supervisor is not solver time or a kill; an unattributed
