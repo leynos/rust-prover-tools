@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses as dc
 import hashlib
+import http.client
 import typing as typ
 
 import pytest
@@ -48,6 +49,31 @@ class Fixture(typ.NamedTuple):
     cache_dir: Path
     certificate: Path
     private_key: Path
+
+
+@pytest.fixture
+def outbound_hosts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record the host of every HTTPS connection the downloader opens.
+
+    `server.requests` only shows what the loopback server received, so this
+    observes the connections themselves: a request to quickinstall or any other
+    host would appear here even though no server would log it.
+    """
+    hosts: list[str] = []
+    original = http.client.HTTPSConnection.__init__
+
+    def record(
+        self: http.client.HTTPSConnection,
+        host: str,
+        *args: typ.Any,  # ruff: ignore[any-type]
+        **kwargs: typ.Any,  # ruff: ignore[any-type]
+    ) -> None:
+        """Note the host, then open the connection as usual."""
+        hosts.append(host)
+        original(self, host, *args, **kwargs)
+
+    monkeypatch.setattr(http.client.HTTPSConnection, "__init__", record)
+    return hosts
 
 
 @pytest.fixture
@@ -120,7 +146,7 @@ def _routes(frontend: Reply) -> dict[str, typ.Any]:
 
 
 def test_the_installer_downloads_verifies_and_extracts_the_hosted_frontend(
-    fixture: Fixture, monkeypatch: pytest.MonkeyPatch
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch, outbound_hosts: list[str]
 ) -> None:
     """A matching digest installs both executables and asks only the server."""
     routes = _routes(Reply(body=fixture.frontend))
@@ -129,11 +155,11 @@ def test_the_installer_downloads_verifies_and_extracts_the_hosted_frontend(
     assert (fixture.install_dir / "cargo-kani").read_bytes() == b"cargo-kani build"
     assert (fixture.install_dir / "kani").read_bytes() == b"kani build"
     assert sorted(server.requests) == sorted(routes), "unexpected extra requests"
-    assert not any("quickinstall" in request for request in server.requests)
+    assert set(outbound_hosts) == {"127.0.0.1"}, "a connection left the loopback"
 
 
 def test_a_digest_mismatch_names_the_asset_and_installs_nothing(
-    fixture: Fixture, monkeypatch: pytest.MonkeyPatch
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch, outbound_hosts: list[str]
 ) -> None:
     """Served bytes that differ from the pin fail naming the asset and digests."""
     routes = _routes(Reply(body=fixture.frontend + b"tampered"))
@@ -143,13 +169,16 @@ def test_a_digest_mismatch_names_the_asset_and_installs_nothing(
             _install(fixture, release, monkeypatch)
     message = str(raised.value)
     assert _HOSTED.frontend.name in message
-    assert release.frontend.sha256 in message
-    assert not (fixture.install_dir / "kani").exists()
-    assert all("quickinstall" not in request for request in server.requests)
+    served = hashlib.sha256(fixture.frontend + b"tampered").hexdigest()
+    assert f"Expected: {release.frontend.sha256}" in message
+    assert f"Actual:   {served}" in message
+    for executable in ("cargo-kani", "kani"):
+        assert not (fixture.install_dir / executable).exists()
+    assert set(outbound_hosts) == {"127.0.0.1"}, "a connection left the loopback"
 
 
 def test_a_missing_asset_fails_naming_it_without_a_fallback(
-    fixture: Fixture, monkeypatch: pytest.MonkeyPatch
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch, outbound_hosts: list[str]
 ) -> None:
     """A 404 for the hosted asset fails; no other host is tried."""
     routes = _routes(Reply(status=404))
@@ -159,3 +188,4 @@ def test_a_missing_asset_fails_naming_it_without_a_fallback(
             _install(fixture, release, monkeypatch)
     assert _HOSTED.frontend.name in str(raised.value)
     assert server.requests == [f"/releases/{_HOSTED.frontend.name}"]
+    assert set(outbound_hosts) == {"127.0.0.1"}, "a fallback host was tried"
