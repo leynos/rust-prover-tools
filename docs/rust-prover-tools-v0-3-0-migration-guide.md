@@ -33,13 +33,14 @@ audit are adopted from combobulate and record their grammar decisions in
 ## What a caller needs to do
 
 A caller that keeps the Kani 0.67.0 pin needs no Kani action on a host with
-glibc 2.39 or newer (Ubuntu 24.04 or newer); on an older Linux x86_64 host it
-must move to a newer runner or install with `--compile`. A caller that adopts
-Kani 0.68.0 must move `tools/kani/VERSION` and its `rust-prover-tools` pin
-together. The analysis commands are additive: they read files and print a
-report, and they do not change the exit status of `kani exec` or `verus run`. A
-caller that already captures verifier output can pass that file to the matching
-`analyse-log` command.
+glibc 2.39 or newer (Ubuntu 24.04 or newer); on an older Linux x86_64 host the
+installer stops before downloading, names the required and detected glibc
+versions, and the caller must move to a newer runner or install with
+`--compile`. A caller that adopts Kani 0.68.0 must move `tools/kani/VERSION`
+and its `rust-prover-tools` pin together. The analysis commands are additive:
+they read files and print a report, and they do not change the exit status of
+`kani exec` or `verus run`. A caller that already captures verifier output can
+pass that file to the matching `analyse-log` command.
 
 `verus run` qualifies the selected solver on every run, whether the selection
 comes from `--z3` or from `VERUS_Z3_PATH`. A caller that exports

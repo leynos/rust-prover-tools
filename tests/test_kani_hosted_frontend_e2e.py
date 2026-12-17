@@ -81,6 +81,11 @@ def fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Fixture:
     """Build a fixture frontend archive and trust the loopback certificate."""
     monkeypatch.setattr(platforms.platform, "system", lambda: "Linux")
     monkeypatch.setattr(platforms.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(
+        kani_binary,
+        "detect_host_libc",
+        lambda: platforms.HostLibc("glibc", (2, 99)),
+    )
     bin_dir = tmp_path / "built" / "bin"
     bin_dir.mkdir(parents=True)
     (bin_dir / "cargo-kani").write_bytes(b"cargo-kani build")

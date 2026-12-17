@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses as dc
+import os
 import platform
+import re
+import sysconfig
 import typing as typ
 from types import MappingProxyType
 
@@ -11,7 +16,7 @@ from rust_prover_tools.errors import ProverToolError
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-__all__ = ("kani_target", "require_linux_x86_64")
+__all__ = ("HostLibc", "detect_host_libc", "kani_target", "require_linux_x86_64")
 
 SUPPORTED_MACHINES: frozenset[str] = frozenset({"x86_64", "amd64"})
 
@@ -27,6 +32,64 @@ _KANI_TARGETS: typ.Final[cabc.Mapping[tuple[str, str], str]] = MappingProxyType(
     ("darwin", "aarch64"): "aarch64-apple-darwin",
     ("darwin", "arm64"): "aarch64-apple-darwin",
 })
+
+
+_GLIBC_VERSION = re.compile(r"^glibc (?P<major>\d+)\.(?P<minor>\d+)")
+
+
+@dc.dataclass(frozen=True, slots=True)
+class HostLibc:
+    """The C library of the running host.
+
+    Attributes
+    ----------
+    family : str
+        `"glibc"`, `"musl"`, or `"unknown"` when neither could be established.
+    version : tuple[int, int] | None
+        The glibc `(major, minor)` version, or `None` for any other family.
+    """
+
+    family: str
+    version: tuple[int, int] | None = None
+
+
+def detect_host_libc(
+    confstr: cabc.Callable[[str], str | None] | None = None,
+    host_gnu_type: str | None = None,
+) -> HostLibc:
+    """Report the C library of this host without running a subprocess.
+
+    Parameters
+    ----------
+    confstr : Callable[[str], str | None] | None
+        Replacement for `os.confstr`, for tests.
+    host_gnu_type : str | None
+        Replacement for the interpreter's `HOST_GNU_TYPE` build variable, for
+        tests.
+
+    Returns
+    -------
+    HostLibc
+        `glibc` with its version when `confstr("CS_GNU_LIBC_VERSION")` reports
+        one, `musl` when the interpreter was built for a musl target, and
+        `unknown` otherwise.
+    """
+    query = confstr if confstr is not None else getattr(os, "confstr", None)
+    raw: str | None = None
+    if query is not None:
+        with contextlib.suppress(ValueError, OSError):
+            raw = query("CS_GNU_LIBC_VERSION")
+    match = _GLIBC_VERSION.match(raw or "")
+    if match is not None:
+        return HostLibc("glibc", (int(match["major"]), int(match["minor"])))
+    build = (
+        host_gnu_type
+        if host_gnu_type is not None
+        else sysconfig.get_config_var("HOST_GNU_TYPE")
+    )
+    if "musl" in str(build or ""):
+        return HostLibc("musl")
+    return HostLibc("unknown")
 
 
 def kani_target() -> str | None:

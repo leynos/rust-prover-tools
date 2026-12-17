@@ -32,7 +32,7 @@ from rust_prover_tools.errors import ProverToolError
 from rust_prover_tools.kani_archive import extract_frontend
 from rust_prover_tools.observability import log_event
 from rust_prover_tools.path_resolution import resolve_configured_path
-from rust_prover_tools.platforms import kani_target
+from rust_prover_tools.platforms import HostLibc, detect_host_libc, kani_target
 from rust_prover_tools.versions import parse_tool_version
 
 if typ.TYPE_CHECKING:
@@ -157,13 +157,54 @@ def _select_release(version: str) -> KaniPrebuiltRelease:
     raise ProverToolError(msg)
 
 
-def install_kani_binary(options: KaniBinaryInstallOptions) -> tuple[str, ...]:
+def _require_host_glibc(
+    release: KaniPrebuiltRelease,
+    libc: HostLibc,
+) -> None:
+    """Refuse a host whose C library cannot run the release's frontend.
+
+    Raises
+    ------
+    ProverToolError
+        The release records a glibc floor and the host is below it, uses musl,
+        or has a C library that could not be identified.
+    """
+    required = release.min_glibc
+    if required is None:
+        return
+    need = f"glibc {required[0]}.{required[1]} or newer"
+    fix = (
+        "Re-run with --compile to build Kani from source, or use a newer host "
+        "such as Ubuntu 24.04."
+    )
+    if libc.family == "glibc" and libc.version is not None:
+        if libc.version >= required:
+            return
+        have = f"glibc {libc.version[0]}.{libc.version[1]}"
+    elif libc.family == "musl":
+        have = "musl libc"
+    else:
+        have = "a C library that could not be identified"
+    msg = (
+        f"the prebuilt Kani {release.version} frontend for {release.target} "
+        f"needs {need}; this host has {have}. {fix}"
+    )
+    raise ProverToolError(msg)
+
+
+def install_kani_binary(
+    options: KaniBinaryInstallOptions,
+    *,
+    libc_lookup: cabc.Callable[[], HostLibc] | None = None,
+) -> tuple[str, ...]:
     """Install the selected prebuilt Kani release.
 
     Parameters
     ----------
     options : KaniBinaryInstallOptions
         Version, paths, and optional setup and verification flags.
+    libc_lookup : Callable[[], HostLibc] | None
+        Replacement for the host C library check, for tests.
 
     Returns
     -------
@@ -174,12 +215,13 @@ def install_kani_binary(options: KaniBinaryInstallOptions) -> tuple[str, ...]:
     ------
     ProverToolError
         Raised for an unsupported host or target, an unpinned version, an
-        invalid archive, a download limit, a version mismatch, or a filesystem
-        failure.
+        host glibc below the release's floor, an invalid archive, a download
+        limit, a version mismatch, or a filesystem failure.
     CommandFailedError
         Raised when `cargo kani setup` or `cargo kani --version` fails.
     """
     release = _select_release(options.version)
+    _require_host_glibc(release, (libc_lookup or detect_host_libc)())
     install_dir = resolve_configured_path(
         options.install_dir,
         options.repo_root,

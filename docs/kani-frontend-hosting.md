@@ -89,6 +89,13 @@ newer, such as `ubuntu-24.04` or `ubuntu-latest`. The Z3 build the installer
 fetches already needs glibc 2.39, so this adds no new floor for jobs that
 install both.
 
+The registry records the floor as `min_glibc` on the hosted release. The
+installer reads the host's glibc version (`os.confstr("CS_GNU_LIBC_VERSION")`,
+with the interpreter's build triple to recognize musl) before it downloads
+anything. A host below the floor, a musl host, or a host whose C library cannot
+be identified gets an error that names the required and detected versions and
+the `--compile` route. The installer never compiles on its own.
+
 ## Remaining frontends
 
 Only the 0.67.0 Linux x86_64 frontend is hosted so far. The other qualified

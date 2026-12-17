@@ -840,7 +840,10 @@ The remaining runtime observations are:
   `GLIBC_2.16` in the cargo-quickinstall frontends. The hosted 0.67.0 Linux
   x86_64 frontend needs glibc 2.39 (Ubuntu 24.04 or newer), so a host needs
   2.39 to run that release and 2.34 for the others. The Frontend SHA-256 of
-  that row is the hosted asset's digest.
+  that row is the hosted asset's digest. The registry's `min_glibc` field
+  carries that floor, and `install_kani_binary` checks it through
+  `platforms.detect_host_libc` before any download; tests inject the lookup
+  through its `libc_lookup` argument.
 - Neither release installs a `pyroot` directory. The child's `pyroot` search
   entries remain harmless empty components.
 - The compiler-floor fixture under `tests/fixtures/kani_snapshot/compiler_floor`

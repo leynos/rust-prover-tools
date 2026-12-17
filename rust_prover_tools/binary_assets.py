@@ -77,12 +77,17 @@ class KaniPrebuiltRelease:
         recorded and by cargo-quickinstall otherwise.
     bundle : PinnedAsset
         Kani native bundle archive consumed by `cargo kani setup`.
+    min_glibc : tuple[int, int] | None
+        Oldest host glibc `(major, minor)` whose symbols the frontend needs, or
+        `None` when no floor is recorded. The installer refuses a host below it
+        before it downloads anything.
     """
 
     version: str
     target: str
     frontend: PinnedAsset
     bundle: PinnedAsset
+    min_glibc: tuple[int, int] | None = None
 
 
 #: Where this repository's release of the 0.67.0 Linux x86_64 frontend lives.
@@ -134,14 +139,19 @@ def _hosted_frontend(
     release: KaniPrebuiltRelease,
     *,
     sha256: str,
+    min_glibc: tuple[int, int],
 ) -> KaniPrebuiltRelease:
-    """Return `release` with its frontend served by this repository's release."""
+    """Return `release` with its frontend served by this repository's release.
+
+    The hosted binaries are linked on the builder, so `min_glibc` records the
+    builder's glibc as the host floor.
+    """
     frontend = dc.replace(
         release.frontend,
         url=f"{HOSTED_FRONTEND_BASE_URL}/{release.frontend.name}",
         sha256=sha256,
     )
-    return dc.replace(release, frontend=frontend)
+    return dc.replace(release, frontend=frontend, min_glibc=min_glibc)
 
 
 _KANI_067_LINUX_X86_64 = _hosted_frontend(
@@ -155,6 +165,7 @@ _KANI_067_LINUX_X86_64 = _hosted_frontend(
         ),
     ),
     sha256="b348f060fb266ebaefc43cc7ee8e4764f09f6b340e0ffbc198ad193904f28de9",
+    min_glibc=(2, 39),
 )
 
 # The legacy names remain bound to the original 0.67.0 Linux x86_64 release.
