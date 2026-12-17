@@ -147,12 +147,14 @@ pilots. [Netsuke #1225] supplies the motivating example.
 The versioned JSON report records the revision, control and scope, patch path,
 effective target and flags, observed tool identities, both attempt outcomes and
 durations, and the observed and expected failure locations. Reference retained
-bounded logs outside the scratch trees. Report every selected control, recording
-`not started` as the reason for any left `inconclusive` when the suite budget
-expires. Reserve exit status zero for all selected controls killed; use one for
-invalid inputs or setup before a run, and two for a completed report with any
-non-kill. Preserve signal exit semantics after reporting where possible. Do not
-emit a success report when evidence cannot be saved.
+bounded logs outside the scratch trees. Report every selected control. When the
+suite budget expires, record budget exhaustion as the reason for each
+still-`inconclusive` control together with the stage it actually reached, and
+reserve `not started` for controls that never began. Reserve exit status zero
+for all selected controls killed; use one for invalid inputs or setup before a
+run, and two for a completed report with any non-kill. Preserve signal exit
+semantics after reporting where possible. Do not emit a success report when
+evidence cannot be saved.
 
 The classifier is a small total function over attempt records, so a
 property-based test over generated records should assert that every selected
