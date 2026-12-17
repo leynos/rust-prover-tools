@@ -135,9 +135,8 @@ Interruption and resource-limit precedence applies only to controls that have
 not already been decided. A verdict already recorded for an earlier control
 survives when a later control is interrupted or exhausts the suite budget; only
 the still-undecided controls become `inconclusive`. A control that never
-started because the budget expired is therefore `inconclusive`, with
-`not started` kept as its reason and attempt stage rather than as a separate
-verdict.
+started is therefore `inconclusive`, with `not started` as its attempt stage
+rather than as a separate verdict.
 
 Record a reason and attempt stage independently of the verdict. An admission
 wait diagnosed by the supervisor is not solver time or a kill; an unattributed
@@ -148,20 +147,21 @@ The versioned JSON report records the revision, control and scope, patch path,
 effective target and flags, observed tool identities, both attempt outcomes and
 durations, and the observed and expected failure locations. Reference retained
 bounded logs outside the scratch trees. Report every selected control. When the
-suite budget expires, record budget exhaustion as the reason for each
-still-`inconclusive` control together with the stage it actually reached, and
-reserve `not started` for controls that never began. Reserve exit status zero
-for all selected controls killed; use one for invalid inputs or setup before a
-run, and two for a completed report with any non-kill. Preserve signal exit
-semantics after reporting where possible. Do not emit a success report when
-evidence cannot be saved.
+suite budget expires, record budget exhaustion as the reason for each control
+that was still undecided, together with the attempt stage it actually reached
+(`not started` for a control that never began). A control already recorded as
+`inconclusive` keeps its original reason and attempt stage. Reserve exit status
+zero for all selected controls killed; use one for invalid inputs or setup
+before a run, and two for a completed report with any non-kill. Preserve signal
+exit semantics after reporting where possible. Do not emit a success report
+when evidence cannot be saved.
 
 The classifier is a small total function over attempt records, so a
 property-based test over generated records should assert that every selected
 control receives exactly one verdict when the suite finishes, that the
-precedence order is total and deterministic, that a verdict already recorded
-for another control survives a later interruption or budget exhaustion, and
-that the stage order above is respected. A passing baseline and any other
+precedence order is total and deterministic, that a verdict and reason already
+recorded for another control survive a later interruption or budget exhaustion,
+and that the stage order above is respected. A passing baseline and any other
 intermediate stage produce no verdict of their own; only the first stage that
 decides a control reports one. If the classifier is implemented in Rust, a
 bounded model check with Kani or a Verus proof may state the single-verdict and
