@@ -93,29 +93,42 @@ declared obligation, with no unexpected failure. Each selected control receives
 exactly one verdict.
 
 Evaluate each control in a fixed stage order, and stop at the first stage that
-produces a verdict: baseline attempt, then mutant preparation, then mutant
-attempt. A control whose baseline attempts exhausted their limits without a
-pass is `baseline-failed` or `inconclusive` and its mutant is never prepared,
-so an unapplied patch cannot also be reported for it. A control that passes its
-baseline and whose patch then cannot apply or build is `invalid-mutant` without
-a mutant proof attempt. Only a control that reaches the mutant attempt can be
-`killed`, `wrong-failure`, or `survived`. Keep the following distinctions in
-the report:
+decides it: baseline attempt, then mutant preparation, then mutant attempt. A
+control whose baseline did not pass is never patched, so an unapplied patch
+cannot also be reported for it. A control that reaches mutant preparation and
+cannot apply or build its patch never runs a mutant proof. Only a control that
+reaches the mutant attempt can be `killed`, `wrong-failure`, or `survived`.
 
-- `baseline-failed`: a completed clean attempt executed the selected proof and
-  did not establish the target.
+The categories in the report are:
+
+- `inconclusive`: the evidence needed to decide the stage cannot be trusted.
 - `invalid-mutant`: the patch cannot apply or the changed tree cannot build.
+- `baseline-failed`: the completed clean attempt executed the selected proof
+  and did not establish the target.
 - `wrong-failure`: a completed proof rejects a different or extra obligation.
-- `inconclusive`: setup, unsupported tools or output, no proof execution,
-  incomplete capture, interruption, or resource limits prevent a verdict,
-  including an incomplete baseline. Beyond those, a completed baseline with no
-  proof execution, such as zero verified items and zero errors, is
-  inconclusive. A mutant that cannot build stays `invalid-mutant` even though
-  no proof ran on it. `inconclusive` takes precedence over the other categories
-  when a verdict cannot be trusted: an attempt with incomplete capture is
-  inconclusive even if its proof also failed. Within the mutant attempt,
-  `invalid-mutant` takes precedence over `wrong-failure`, because an
-  unattributable failure cannot establish which obligation was rejected.
+- `killed`: the mutant proof rejects the declared obligation and nothing else.
+- `survived`: the completed mutant verifies.
+
+More than one category can describe an attempt. Rather than reason pairwise,
+report the first that applies in this fixed precedence order:
+
+1. `inconclusive`, when the evidence cannot be trusted: incomplete or
+   truncated capture, interruption, a resource limit, unsupported tools or
+   output, or a setup failure. A baseline whose selected proof did not execute,
+   such as zero verified items and zero errors, is also inconclusive.
+2. `invalid-mutant`, when the attempt produced no evidence because the patch
+   could not apply or the changed tree could not build. This is a definite
+   fact, not untrusted evidence, so it outranks a failed proof.
+3. `baseline-failed`.
+4. `wrong-failure`.
+5. `survived`.
+6. `killed`.
+
+Precedence is total, so every attempt that should receive a verdict receives
+exactly one, and a failed proof never hides untrustworthy evidence. The last
+two categories are the mutually exclusive outcomes of a completed mutant proof,
+so their relative order never decides anything; they are listed for
+completeness.
 
 Interruption and resource-limit precedence applies only to controls that have
 not already been decided. A verdict already recorded for an earlier control
@@ -139,16 +152,15 @@ success report when evidence cannot be saved.
 
 The classifier is a small total function over attempt records, so a
 property-based test over generated records should assert that every selected
-control receives exactly one verdict when the suite finishes, that
-`inconclusive` wins for any undecided control whenever capture is incomplete,
-the run is interrupted, or a resource limit applies, that a verdict already
-recorded for another control is preserved, and that the stage order above is
-respected. A passing baseline and any other intermediate stage produce no
-verdict of their own; only the first stage that decides a control reports one.
-If the classifier is implemented in Rust, a bounded model check with Kani or a
-Verus proof may state the single-verdict and precedence rules as obligations
-rather than restating them. Keep the example-based fixtures for the named
-outcome cases.
+control receives exactly one verdict when the suite finishes, that the
+precedence order is total and deterministic, that a verdict already recorded
+for another control survives a later interruption or budget exhaustion, and
+that the stage order above is respected. A passing baseline and any other
+intermediate stage produce no verdict of their own; only the first stage that
+decides a control reports one. If the classifier is implemented in Rust, a
+bounded model check with Kani or a Verus proof may state the single-verdict and
+precedence rules as obligations rather than restating them. Keep the
+example-based fixtures for the named outcome cases.
 
 ## Alternatives considered
 
