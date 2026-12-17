@@ -93,4 +93,8 @@ install both.
 
 Only the 0.67.0 Linux x86_64 frontend is hosted so far. The other qualified
 targets and Kani 0.68.0 still use cargo-quickinstall assets pinned by digest.
-Hosting them means one workflow dispatch, one release and one pin change each.
+The build workflow takes only a Kani version and builds for
+`x86_64-unknown-linux-gnu` on `ubuntu-24.04`, so hosting another target first
+needs the workflow to select a target and run it on a suitable runner. Kani
+0.68.0 on Linux x86_64 needs only another dispatch. Each hosted frontend then
+takes a dispatch, a release and a pin change.

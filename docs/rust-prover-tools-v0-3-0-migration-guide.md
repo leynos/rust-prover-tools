@@ -32,9 +32,11 @@ audit are adopted from combobulate and record their grammar decisions in
 
 ## What a caller needs to do
 
-A caller that keeps the Kani 0.67.0 pin needs no Kani action. A caller that
-adopts Kani 0.68.0 must move `tools/kani/VERSION` and its `rust-prover-tools`
-pin together. The analysis commands are additive: they read files and print a
+A caller that keeps the Kani 0.67.0 pin needs no Kani action on a host with
+glibc 2.39 or newer (Ubuntu 24.04 or newer); on an older Linux x86_64 host it
+must move to a newer runner or install with `--compile`. A caller that adopts
+Kani 0.68.0 must move `tools/kani/VERSION` and its `rust-prover-tools` pin
+together. The analysis commands are additive: they read files and print a
 report, and they do not change the exit status of `kani exec` or `verus run`. A
 caller that already captures verifier output can pass that file to the matching
 `analyse-log` command.
@@ -56,6 +58,10 @@ than guessing one.
 
 ## Compatibility
 
+- The Kani 0.67.0 Linux x86_64 frontend now comes from this repository's
+  immutable `kani-frontend-0.67.0-r1` release, pinned by digest, with no
+  cargo-quickinstall fallback. Its binaries need glibc 2.39 where the
+  cargo-quickinstall ones needed 2.16.
 - `kani install` parses the reported `cargo kani --version` on both the
   prebuilt and `--compile` routes and fails on a mismatch unless `--no-verify`
   is passed.
