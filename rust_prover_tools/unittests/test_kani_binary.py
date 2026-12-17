@@ -13,6 +13,7 @@ import pytest
 
 from rust_prover_tools import kani_archive, kani_binary, platforms
 from rust_prover_tools.binary_assets import (
+    HOSTED_FRONTEND_BASE_URL,
     KANI_BUNDLE_ASSET,
     KANI_BUNDLE_MAX_BYTES,
     KANI_FRONTEND_ASSET,
@@ -56,10 +57,12 @@ _HOSTS: dict[str, tuple[str, str]] = {
     "aarch64-apple-darwin": ("Darwin", "arm64"),
 }
 
-#: The publisher digests captured from the GitHub release-asset records.
+#: The pinned digests: publisher digests captured from the GitHub release-asset
+#: records, except the 0.67.0 Linux x86_64 frontend, which this repository
+#: builds and hosts (docs/kani-frontend-hosting.md).
 _PUBLISHED_DIGESTS: dict[tuple[str, str], tuple[str, str]] = {
     ("0.67.0", "x86_64-unknown-linux-gnu"): (
-        "1fbfd86a68b2917d97124d0fabacc5d78d3537d007d6968c4064f27b35e9d18e",
+        "b348f060fb266ebaefc43cc7ee8e4764f09f6b340e0ffbc198ad193904f28de9",
         "3b5f7afd3b51603ee720db7bc1bc4fe46b5a4f5d36daad9939c4b4c658b51ac0",
     ),
     ("0.67.0", "aarch64-unknown-linux-gnu"): (
@@ -91,6 +94,22 @@ _PUBLISHED_DIGESTS: dict[tuple[str, str], tuple[str, str]] = {
         "a5d39a5d5e748253a553aa62f295c6c397287927a28e5e32691d7ff2eda0c398",
     ),
 }
+
+
+#: The one frontend this repository builds and hosts so far.
+_HOSTED_RELEASE = ("0.67.0", "x86_64-unknown-linux-gnu")
+
+
+def test_the_hosted_frontend_comes_from_this_repositorys_immutable_release() -> None:
+    """The 0.67.0 Linux x86_64 frontend is not fetched from quickinstall."""
+    release = KANI_PREBUILT_RELEASES[_HOSTED_RELEASE]
+
+    assert release.frontend.url == (
+        "https://github.com/leynos/rust-prover-tools/releases/download/"
+        "kani-frontend-0.67.0-r1/"
+        "kani-verifier-0.67.0-x86_64-unknown-linux-gnu.tar.gz"
+    )
+    assert "quickinstall" not in release.frontend.url
 
 
 def release_id(release: KaniPrebuiltRelease) -> str:
@@ -369,9 +388,14 @@ def test_every_prebuilt_release_is_structurally_complete() -> None:
             f"kani-verifier-{release.version}-{release.target}.tar.gz"
         )
         assert release.bundle.name == f"kani-{release.version}-{release.target}.tar.gz"
-        assert release.frontend.url.endswith(
-            f"/kani-verifier-{release.version}/{release.frontend.name}"
-        )
+        if (release.version, release.target) == _HOSTED_RELEASE:
+            assert release.frontend.url == (
+                f"{HOSTED_FRONTEND_BASE_URL}/{release.frontend.name}"
+            )
+        else:
+            assert release.frontend.url.endswith(
+                f"/kani-verifier-{release.version}/{release.frontend.name}"
+            )
         assert release.bundle.url.endswith(
             f"/kani-{release.version}/{release.bundle.name}"
         )

@@ -196,7 +196,12 @@ Feature modules should own workflow behaviour:
   `PREBUILT_KANI_VERSIONS`, the `(version, target)` `KANI_PREBUILT_RELEASES`
   registry, `KaniPrebuiltRelease`, and
   `kani_prebuilt_release(version, target)`. A `None` lookup means the requested
-  version or target is not qualified and `--compile` is required.
+  version or target is not qualified and `--compile` is required. The Kani
+  0.67.0 Linux x86_64 frontend is the one hosted asset: `_hosted_frontend`
+  re-points its record at `HOSTED_FRONTEND_BASE_URL`, this repository's
+  immutable `kani-frontend-0.67.0-r1` release, with the digest that release's
+  build produced. That asset has no cargo-quickinstall fallback; every other
+  frontend still uses cargo-quickinstall.
 - `rust_prover_tools.downloads` for digest pinning and the atomic verified
   store, with HTTPS URL policy in `rust_prover_tools.download_url`, connection
   and redirect policy in `rust_prover_tools.download_transport`, body limits in
@@ -261,6 +266,11 @@ event repeats the start fields, adds `elapsed_seconds`, and, on success, the
 bounded outcome recorded by `span.finish(outcome, **fields)`. A failure names
 only the exception's class as `reason`, because an exception message can embed
 a filesystem path.
+
+To host another frontend, follow `docs/kani-frontend-hosting.md`: dispatch
+`.github/workflows/build-kani-frontend.yml` (its toolchain is pinned in
+`tools/kani-frontend/rust-toolchain.toml`), publish the release, and pin the
+published digest in `binary_assets`.
 
 When adding a pinned asset, update `binary_assets` with the exact URL, digest,
 byte ceiling, and archive member, and add a test that builds a local archive of
@@ -791,7 +801,7 @@ below 2 MiB.
 
 | Version | Target                      | Bundle bytes | Bundle MiB | Bundle SHA-256                                                     | Frontend bytes | Frontend SHA-256                                                   |
 | ------- | --------------------------- | ------------ | ---------- | ------------------------------------------------------------------ | -------------- | ------------------------------------------------------------------ |
-| 0.67.0  | `x86_64-unknown-linux-gnu`  | 143387767    | 136.7      | `3b5f7afd3b51603ee720db7bc1bc4fe46b5a4f5d36daad9939c4b4c658b51ac0` | 508280         | `1fbfd86a68b2917d97124d0fabacc5d78d3537d007d6968c4064f27b35e9d18e` |
+| 0.67.0  | `x86_64-unknown-linux-gnu`  | 143387767    | 136.7      | `3b5f7afd3b51603ee720db7bc1bc4fe46b5a4f5d36daad9939c4b4c658b51ac0` | 504888         | `b348f060fb266ebaefc43cc7ee8e4764f09f6b340e0ffbc198ad193904f28de9` |
 | 0.67.0  | `aarch64-unknown-linux-gnu` | 137826806    | 131.4      | `974128f44dd43618a06d21e5fe6d9ff67188de5986fe0bc57b534b0e4639efb9` | 468780         | `bbc9e39f8cbbef694c38a9cfb56f8afad0533e2135236c163f5f11412e65e698` |
 | 0.67.0  | `x86_64-apple-darwin`       | 109597412    | 104.5      | `e394c3d940ed9df4f67ef5388c5612f1bf63e671670b193844d6b59c92544bc9` | 498142         | `31f8aae6ff3483e02ceba420f6c557b6ca16c5ccd46fd9d0fde16fa08a18b56d` |
 | 0.67.0  | `aarch64-apple-darwin`      | 104168339    | 99.3       | `7fd0b71130aa37bd1e346eba675aad09e9b66e4b383f707fc657330ceb29eeec` | 468347         | `316061b92334895190ff5426f5526c866b080cca08b40f641b0b91a17688f352` |
@@ -827,8 +837,10 @@ The remaining runtime observations are:
   environment, where `bin` is on `PATH`, it also prints `CBMC 6.11.0`. The
   release profile records the child-environment response.
 - The highest glibc symbol version is `GLIBC_2.34` in the release binaries and
-  `GLIBC_2.16` in the frontends. A host with glibc 2.34 or newer can run both
-  releases.
+  `GLIBC_2.16` in the cargo-quickinstall frontends. The hosted 0.67.0 Linux
+  x86_64 frontend needs glibc 2.39 (Ubuntu 24.04 or newer), so a host needs
+  2.39 to run that release and 2.34 for the others. The Frontend SHA-256 of
+  that row is the hosted asset's digest.
 - Neither release installs a `pyroot` directory. The child's `pyroot` search
   entries remain harmless empty components.
 - The compiler-floor fixture under `tests/fixtures/kani_snapshot/compiler_floor`

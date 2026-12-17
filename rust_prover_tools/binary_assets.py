@@ -1,7 +1,8 @@
 """Pinned prebuilt assets for Kani and Z3.
 
-The Kani frontend comes from cargo-quickinstall, and the native bundle comes
-from the Kani release. Z3 comes from the official Z3 release. Each asset
+The Kani frontend comes from cargo-quickinstall, except where a release of this
+repository hosts it (see `HOSTED_FRONTEND_BASE_URL`), and the native bundle
+comes from the Kani release. Z3 comes from the official Z3 release. Each asset
 records its SHA-256 digest and a compressed-size ceiling so
 `rust_prover_tools.downloads` can reject an oversized or altered response.
 
@@ -25,6 +26,7 @@ if typ.TYPE_CHECKING:
 
 __all__ = (
     "COPY_CHUNK_SIZE",
+    "HOSTED_FRONTEND_BASE_URL",
     "KANI_BUNDLE_ASSET",
     "KANI_BUNDLE_MAX_BYTES",
     "KANI_FRONTEND_ASSET",
@@ -71,7 +73,8 @@ class KaniPrebuiltRelease:
     target : str
         Rust target triple of the frontend and native bundle.
     frontend : PinnedAsset
-        cargo-quickinstall frontend archive.
+        Frontend archive, hosted by this repository's release where one is
+        recorded and by cargo-quickinstall otherwise.
     bundle : PinnedAsset
         Kani native bundle archive consumed by `cargo kani setup`.
     """
@@ -82,6 +85,16 @@ class KaniPrebuiltRelease:
     bundle: PinnedAsset
 
 
+#: Where this repository's release of the 0.67.0 Linux x86_64 frontend lives.
+#: The release is immutable, and the archive was built from the crates.io source
+#: by `build-kani-frontend.yml` (see docs/kani-frontend-hosting.md). Its binaries
+#: need glibc 2.39 or newer, unlike cargo-quickinstall's, which need 2.16.
+HOSTED_FRONTEND_BASE_URL: typ.Final[str] = (
+    "https://github.com/leynos/rust-prover-tools/releases/download/"
+    "kani-frontend-0.67.0-r1"
+)
+
+
 def _kani_release(
     version: str,
     target: str,
@@ -89,18 +102,19 @@ def _kani_release(
     frontend_sha256: str,
     bundle_sha256: str,
 ) -> KaniPrebuiltRelease:
-    """Build one release record from its authenticated publisher digests."""
+    """Build one release record from its pinned digests."""
     frontend_name = f"kani-verifier-{version}-{target}.tar.gz"
     bundle_name = f"kani-{version}-{target}.tar.gz"
+    frontend_base_url = (
+        "https://github.com/cargo-bins/cargo-quickinstall/releases/"
+        f"download/kani-verifier-{version}"
+    )
     return KaniPrebuiltRelease(
         version=version,
         target=target,
         frontend=PinnedAsset(
             name=frontend_name,
-            url=(
-                "https://github.com/cargo-bins/cargo-quickinstall/releases/"
-                f"download/kani-verifier-{version}/{frontend_name}"
-            ),
+            url=f"{frontend_base_url}/{frontend_name}",
             sha256=frontend_sha256,
             max_bytes=KANI_FRONTEND_MAX_BYTES,
         ),
@@ -116,11 +130,31 @@ def _kani_release(
     )
 
 
-_KANI_067_LINUX_X86_64 = _kani_release(
-    "0.67.0",
-    "x86_64-unknown-linux-gnu",
-    frontend_sha256="1fbfd86a68b2917d97124d0fabacc5d78d3537d007d6968c4064f27b35e9d18e",
-    bundle_sha256="3b5f7afd3b51603ee720db7bc1bc4fe46b5a4f5d36daad9939c4b4c658b51ac0",
+def _hosted_frontend(
+    release: KaniPrebuiltRelease,
+    *,
+    sha256: str,
+) -> KaniPrebuiltRelease:
+    """Return `release` with its frontend served by this repository's release."""
+    frontend = dc.replace(
+        release.frontend,
+        url=f"{HOSTED_FRONTEND_BASE_URL}/{release.frontend.name}",
+        sha256=sha256,
+    )
+    return dc.replace(release, frontend=frontend)
+
+
+_KANI_067_LINUX_X86_64 = _hosted_frontend(
+    _kani_release(
+        "0.67.0",
+        "x86_64-unknown-linux-gnu",
+        # The quickinstall digest is replaced below; the registry never serves it.
+        frontend_sha256="0" * 64,
+        bundle_sha256=(
+            "3b5f7afd3b51603ee720db7bc1bc4fe46b5a4f5d36daad9939c4b4c658b51ac0"
+        ),
+    ),
+    sha256="b348f060fb266ebaefc43cc7ee8e4764f09f6b340e0ffbc198ad193904f28de9",
 )
 
 # The legacy names remain bound to the original 0.67.0 Linux x86_64 release.
