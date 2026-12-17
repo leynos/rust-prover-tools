@@ -17,7 +17,7 @@ import typing as typ
 
 import pytest
 
-from rust_prover_tools import platforms
+from rust_prover_tools import kani_binary, platforms
 from rust_prover_tools.kani_release_profile import (
     KANI_RELEASE_PROFILES,
     KaniReleaseProfile,
@@ -100,10 +100,17 @@ def linux_x86_64_host(monkeypatch: pytest.MonkeyPatch) -> None:
     network or the filesystem. Tests that exercise the happy path must not
     inherit a contributor's real host check, or they fail on macOS and on
     Linux arm64. Tests for unsupported hosts override these attributes with
-    their own ``monkeypatch`` calls.
+    their own ``monkeypatch`` calls. The host also reports a glibc newer than
+    any release floor, so the C library check does not depend on the machine
+    that runs the tests.
     """
     monkeypatch.setattr(platforms.platform, "system", lambda: "Linux")
     monkeypatch.setattr(platforms.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(
+        kani_binary,
+        "detect_host_libc",
+        lambda: platforms.HostLibc("glibc", (2, 99)),
+    )
 
 
 @pytest.fixture(params=KANI_RELEASE_PROFILES, ids=lambda profile: profile.version)
