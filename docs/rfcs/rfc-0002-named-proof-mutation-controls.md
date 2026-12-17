@@ -124,11 +124,12 @@ report the first that applies in this fixed precedence order:
 5. `survived`.
 6. `killed`.
 
-Precedence is total, so every attempt that should receive a verdict receives
-exactly one, and a failed proof never hides untrustworthy evidence. The last
-two categories are the mutually exclusive outcomes of a completed mutant proof,
-so their relative order never decides anything; they are listed for
-completeness.
+The order is total over the categories that apply, so an attempt that yields a
+verdict yields exactly one, and a failed proof never hides untrustworthy
+evidence. An attempt that completes its stage without deciding the control
+yields no verdict and continues to the next stage. The last two categories are
+the mutually exclusive outcomes of a completed mutant proof, so their relative
+order never decides anything; they are listed for completeness.
 
 Interruption and resource-limit precedence applies only to controls that have
 not already been decided. A verdict already recorded for an earlier control
@@ -146,12 +147,12 @@ pilots. [Netsuke #1225] supplies the motivating example.
 The versioned JSON report records the revision, control and scope, patch path,
 effective target and flags, observed tool identities, both attempt outcomes and
 durations, and the observed and expected failure locations. Reference retained
-bounded logs outside the scratch trees. Report every selected control,
-explicitly recording those not started if the suite budget expires. Reserve
-exit status zero for all selected controls killed; use one for invalid inputs
-or setup before a run, and two for a completed report with any non-kill.
-Preserve signal exit semantics after reporting where possible. Do not emit a
-success report when evidence cannot be saved.
+bounded logs outside the scratch trees. Report every selected control, recording
+`not started` as the reason for any left `inconclusive` when the suite budget
+expires. Reserve exit status zero for all selected controls killed; use one for
+invalid inputs or setup before a run, and two for a completed report with any
+non-kill. Preserve signal exit semantics after reporting where possible. Do not
+emit a success report when evidence cannot be saved.
 
 The classifier is a small total function over attempt records, so a
 property-based test over generated records should assert that every selected
