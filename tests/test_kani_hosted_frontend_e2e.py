@@ -194,3 +194,31 @@ def test_a_missing_asset_fails_naming_it_without_a_fallback(
     assert _HOSTED.frontend.name in str(raised.value)
     assert server.requests == [f"/releases/{_HOSTED.frontend.name}"]
     assert set(outbound_hosts) == {"127.0.0.1"}, "a fallback host was tried"
+
+
+@pytest.mark.parametrize(
+    "libc",
+    [platforms.HostLibc("glibc", (2, 35)), platforms.HostLibc("musl")],
+    ids=["glibc-2.35", "musl"],
+)
+def test_a_host_below_the_glibc_floor_is_refused_before_any_connection(
+    fixture: Fixture,
+    monkeypatch: pytest.MonkeyPatch,
+    outbound_hosts: list[str],
+    libc: platforms.HostLibc,
+) -> None:
+    """A host that cannot run the frontend fails naming the floor, offline."""
+    monkeypatch.setattr(kani_binary, "detect_host_libc", lambda: libc)
+    routes = _routes(Reply(body=fixture.frontend))
+    with tls_server(routes, fixture.certificate, fixture.private_key) as server:
+        release = _release(server.origin, fixture.frontend)
+        with pytest.raises(ProverToolError, match=r"glibc 2\.39 or newer") as raised:
+            _install(fixture, release, monkeypatch)
+    message = str(raised.value)
+    host_text = "musl libc" if libc.family == "musl" else "glibc 2.35"
+    assert host_text in message, "the error should name what the host has"
+    assert "--compile" in message, "the error should name the compile route"
+    assert not server.requests, "the server must see no request"
+    assert not outbound_hosts, "no connection may be opened"
+    assert not fixture.install_dir.exists(), "nothing may be installed"
+    assert not fixture.cache_dir.exists(), "no cache directory may be created"

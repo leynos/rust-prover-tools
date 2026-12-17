@@ -1,4 +1,20 @@
-"""Platform checks and target detection for prebuilt prover binaries."""
+"""Platform checks, target detection and C library detection for prebuilt binaries.
+
+This module answers three questions about the machine that runs the installer:
+whether it is a Linux x86_64 host (`require_linux_x86_64`), which Rust target
+triple selects the Kani release assets for it (`kani_target`), and which C
+library it runs on (`detect_host_libc`).
+
+`detect_host_libc` returns a `HostLibc` and never runs a subprocess. It checks
+`os.confstr("CS_GNU_LIBC_VERSION")` first and reports `glibc` with its
+`(major, minor)` version when that parses. Otherwise it reports `musl` when the
+interpreter's `HOST_GNU_TYPE` build triple names musl, and `unknown` when
+neither applies. Its two optional parameters replace those two sources so tests
+do not depend on the machine they run on.
+
+`rust_prover_tools.kani_binary` calls `detect_host_libc` to enforce a release's
+`min_glibc` floor before it downloads anything.
+"""
 
 from __future__ import annotations
 

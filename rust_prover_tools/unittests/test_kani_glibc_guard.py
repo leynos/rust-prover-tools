@@ -7,15 +7,19 @@ Every test injects the C library lookup rather than reading the real host.
 
 from __future__ import annotations
 
+import logging
 import typing as typ
 
 import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 from rust_prover_tools import kani_binary
 from rust_prover_tools.binary_assets import KANI_PREBUILT_RELEASES
 from rust_prover_tools.errors import ProverToolError
 from rust_prover_tools.kani_binary import KaniBinaryInstallOptions, install_kani_binary
 from rust_prover_tools.platforms import HostLibc, detect_host_libc
+from rust_prover_tools.unittests.download_support import events_from
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -175,3 +179,74 @@ def test_detect_survives_a_failing_confstr(error: Exception) -> None:
     libc = detect_host_libc(confstr=failing, host_gnu_type="x86_64-pc-linux-gnu")
 
     assert libc == HostLibc("unknown"), "a failing confstr should not raise"
+
+
+_VERSION_PART = st.integers(min_value=0, max_value=999)
+
+
+@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(major=_VERSION_PART, minor=_VERSION_PART)
+def test_the_floor_decision_holds_for_every_glibc_version(
+    tmp_path: Path, downloads: list[str], major: int, minor: int
+) -> None:
+    """A glibc below 2.39 is refused and one at or above it is not."""
+    del downloads
+    libc = HostLibc("glibc", (major, minor))
+    if (major, minor) < (2, 39):
+        with pytest.raises(ProverToolError, match=r"needs glibc 2\.39 or newer"):
+            install_kani_binary(_options(tmp_path, "0.67.0"), libc_lookup=lambda: libc)
+    else:
+        with pytest.raises(DownloadReached):
+            install_kani_binary(_options(tmp_path, "0.67.0"), libc_lookup=lambda: libc)
+
+
+@given(major=_VERSION_PART, minor=_VERSION_PART)
+def test_detect_parses_every_glibc_version(major: int, minor: int) -> None:
+    """Any `glibc MAJOR.MINOR` answer round-trips into a `HostLibc`."""
+    libc = detect_host_libc(confstr=lambda _name: f"glibc {major}.{minor}")
+
+    assert libc == HostLibc("glibc", (major, minor)), "the version should round-trip"
+
+
+def test_a_refusal_emits_one_bounded_event(
+    tmp_path: Path, downloads: list[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    """The refusal logs its reason and closed-set fields, never a path."""
+    caplog.set_level(logging.DEBUG, logger="rust_prover_tools")
+
+    with pytest.raises(ProverToolError):
+        install_kani_binary(
+            _options(tmp_path, "0.67.0"),
+            libc_lookup=lambda: HostLibc("glibc", (2, 35)),
+        )
+
+    refusals = [e for e in events_from(caplog) if e["event"] == "kani.install.refused"]
+    assert refusals == [
+        {
+            "event": "kani.install.refused",
+            "reason": "host_glibc",
+            "version": "0.67.0",
+            "libc_family": "glibc",
+            "host_glibc": "2.35",
+            "required_glibc": "2.39",
+        }
+    ], "one bounded refusal event should be logged"
+    assert downloads == [], "nothing may be downloaded"
+
+
+def test_an_allowed_host_emits_no_refusal_event(
+    tmp_path: Path, downloads: list[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    """A host at the floor logs no refusal."""
+    del downloads
+    caplog.set_level(logging.DEBUG, logger="rust_prover_tools")
+
+    with pytest.raises(DownloadReached):
+        install_kani_binary(
+            _options(tmp_path, "0.67.0"),
+            libc_lookup=lambda: HostLibc("glibc", (2, 39)),
+        )
+
+    assert not [
+        e for e in events_from(caplog) if e["event"] == "kani.install.refused"
+    ], "an allowed host should log no refusal"

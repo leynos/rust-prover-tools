@@ -201,7 +201,10 @@ Feature modules should own workflow behaviour:
   re-points its record at `HOSTED_FRONTEND_BASE_URL`, this repository's
   immutable `kani-frontend-0.67.0-r1` release, with the digest that release's
   build produced. That asset has no cargo-quickinstall fallback; every other
-  frontend still uses cargo-quickinstall.
+  frontend still uses cargo-quickinstall. `KaniPrebuiltRelease.min_glibc`
+  (`tuple[int, int] | None`, default `None`) records the oldest host glibc a
+  frontend needs, and the installer refuses a host below it before any
+  download. Only the hosted 0.67.0 Linux x86_64 release sets it, to `(2, 39)`.
 - `rust_prover_tools.downloads` for digest pinning and the atomic verified
   store, with HTTPS URL policy in `rust_prover_tools.download_url`, connection
   and redirect policy in `rust_prover_tools.download_transport`, body limits in
@@ -209,7 +212,16 @@ Feature modules should own workflow behaviour:
   watchdog in `rust_prover_tools.download_deadline`.
 - `rust_prover_tools.platforms` and `rust_prover_tools.path_resolution` for the
   shared host check, `kani_target()` (a registered Rust target triple or
-  `None`), and CLI path resolution.
+  `None`), and CLI path resolution. `platforms` also exports
+  `HostLibc(family, version)` and
+  `detect_host_libc(confstr=None, host_gnu_type=None)`. The function reports
+  `glibc` with its `(major, minor)` version when
+  `os.confstr("CS_GNU_LIBC_VERSION")` yields one, `musl` when the interpreter's
+  `HOST_GNU_TYPE` names musl, and `unknown` otherwise; its two parameters stand
+  in for those sources in tests.
+  `install_kani_binary(options, *, libc_lookup=None)` calls it right after
+  selecting the release and before any download, and logs a
+  `kani.install.refused` event when it refuses a host.
 - `rust_prover_tools.observability` for the shared opt-in event helper.
 
 ### Lazy package exports

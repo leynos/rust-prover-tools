@@ -37,11 +37,12 @@ are Kani 0.67.0 and 0.68.0. On Linux x86_64:
    SHA-256 digests. The 0.67.0 Linux x86_64 frontend comes from this
    repository's immutable `kani-frontend-0.67.0-r1` release and needs glibc
    2.39 or newer (Ubuntu 24.04); the other frontends still come from
-   cargo-quickinstall. Before it downloads anything, the installer reads the
-   host's glibc version and stops with an error that names the required and
-   detected versions when the host is older, uses musl, or has a C library it
-   cannot identify. It does not compile automatically; re-run with `--compile`
-   or use a newer host.
+   cargo-quickinstall. For the hosted 0.67.0 Linux x86_64 frontend only, the
+   installer reads the host's glibc version before it downloads anything and
+   stops with an error that names the required and detected versions when the
+   host is older, uses musl, or has a C library it cannot identify. The other
+   releases, including Kani 0.68.0, have no such check. The installer does not
+   compile automatically; re-run with `--compile` or use a newer host.
 2. Extract only the `cargo-kani` and `kani` executables into
    `$CARGO_HOME/bin` (or `~/.cargo/bin` when `CARGO_HOME` is unset).
 3. Run `cargo kani setup --use-local-bundle <bundle>`.

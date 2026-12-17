@@ -185,6 +185,17 @@ def _require_host_glibc(
         have = "musl libc"
     else:
         have = "a C library that could not be identified"
+    log_event(
+        _LOGGER,
+        "kani.install.refused",
+        reason="host_glibc",
+        version=release.version,
+        libc_family=libc.family,
+        host_glibc=(
+            f"{libc.version[0]}.{libc.version[1]}" if libc.version is not None else ""
+        ),
+        required_glibc=f"{required[0]}.{required[1]}",
+    )
     msg = (
         f"the prebuilt Kani {release.version} frontend for {release.target} "
         f"needs {need}; this host has {have}. {fix}"
