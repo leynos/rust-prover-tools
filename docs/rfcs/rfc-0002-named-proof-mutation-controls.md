@@ -133,7 +133,10 @@ completeness.
 Interruption and resource-limit precedence applies only to controls that have
 not already been decided. A verdict already recorded for an earlier control
 survives when a later control is interrupted or exhausts the suite budget; only
-the undecided controls become `inconclusive` or `not started`.
+the still-undecided controls become `inconclusive`. A control that never
+started because the budget expired is therefore `inconclusive`, with
+`not started` kept as its reason and attempt stage rather than as a separate
+verdict.
 
 Record a reason and attempt stage independently of the verdict. An admission
 wait diagnosed by the supervisor is not solver time or a kill; an unattributed
