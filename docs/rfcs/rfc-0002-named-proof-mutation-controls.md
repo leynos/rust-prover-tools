@@ -152,9 +152,10 @@ that was still undecided, together with the attempt stage it actually reached
 (`not started` for a control that never began). A control already recorded as
 `inconclusive` keeps its original reason and attempt stage. Reserve exit status
 zero for all selected controls killed; use one for invalid inputs or setup
-before a run, and two for a completed report with any non-kill. Preserve signal
-exit semantics after reporting where possible. Do not emit a success report
-when evidence cannot be saved.
+before a run, and two for a completed report with any non-kill. A report that
+cannot be saved is never a success: use a non-zero status even when every
+control was killed, and do not emit a success report. Preserve signal exit
+semantics after reporting where possible.
 
 The classifier is a small total function over attempt records, so a
 property-based test over generated records should assert that every selected
