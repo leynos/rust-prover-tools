@@ -1,10 +1,16 @@
-# Development roadmap
+# Rust prover tools roadmap
 
 This roadmap covers monthly Kani snapshots, supervised Kani harness execution,
 systemd-scoped proof execution for Kani and Verus, and downstream adoption of
 these capabilities. The snapshot execution plan was approved on 9 November
 2026. All entries remain open until their acceptance evidence exists; plan
 approval and merging code do not complete them on their own.
+
+The named proof mutation work in phases 3-5 extends the
+[CLI design](prover-tools-cli-design.md) with the proposals in [RFC 0002] and
+[RFC 0003]. These phases follow GIST: phases carry testable ideas, steps
+validate them, and tasks define observable deliverables. They do not promise
+dates.
 
 ## Status, 19 November 2026
 
@@ -122,3 +128,86 @@ exact-unit cleanup shared by both prover integrations.
   resource-limit failure, and concurrent exact-unit cleanup. Demonstrate both
   command routes and document the Netsuke integration boundary. Netsuke's
   production migration and project-specific policy values remain downstream.
+
+## 3. Run a named Kani control from checkout to verdict
+
+Idea: if a single committed Netsuke fault can be rejected for the intended
+assertion under the real proof configuration, a shared runner can replace hand
+replay without treating build errors as proof evidence.
+
+Start with Kani because its supervised harness execution already exposes
+per-target evidence. Preserve the existing fast compile guard while qualifying
+the stronger check.
+
+### 3.1. Prove the runner works for a Netsuke harness
+
+Can an end-to-end command distinguish an actual kill from a bad patch, a wrong
+assertion, or an incomplete run? The result determines whether Verus can reuse
+the same staging and verdict contract. See [RFC 0002] and [RFC 0003].
+
+- [ ] 3.1.1. Deliver the opt-in command for one named Kani control with
+  committed inputs, separate temporary trees, and bounded execution.
+  - Requires 2.1.1.
+  - See [RFC 0002] §§1-3 and [RFC 0003] §§1-2.
+  - Success: a clean baseline and exact assertion rejection report a kill;
+    invalid input, failed baseline, no harness, timeout, and unexpected
+    counterexamples cannot. Test interruption and checkout integrity.
+- [ ] 3.1.2. Qualify and document one existing Netsuke patch and harness.
+  - Requires 3.1.1.
+  - See [RFC 0003] §§1-2 and §4.
+  - Success: the actual pinned verifier produces both receipts under the
+    consumer warning policy, unwind bounds, and covers. Where needed, add
+    transcript fixtures for the exact pin before interpreting its output.
+
+## 4. Run a named Verus control through the same contract
+
+Idea: if mdtablefix's known fence defect fails the declared postcondition
+through the same command and report, the abstraction can cover both provers
+without pretending their diagnostics mean the same thing.
+
+Use the existing Verus pin, solver selection, and region-aware analyser. Keep
+the false-proof self-test independent of the behavioural control.
+
+### 4.1. Confirm the Verus pilot preserves attribution
+
+Can the same command reject an invalid Verus attempt while accepting the
+specific contract diagnostic? This determines which logic belongs in the
+adapter and which can remain common. See [RFC 0002] and [RFC 0003].
+
+- [ ] 4.1.1. Extend the runner to execute one selected Verus proof file with
+  matched verification arguments and solver identity.
+  - Requires 3.1.1.
+  - See [RFC 0002] §§2-3 and [RFC 0003] §§1 and 3.
+  - Success: the adapter rejects zero proofs, missing or ambiguous
+    diagnostics, an unrelated error, and a compiler error at the expected
+    file. It accepts the declared postcondition at its own source region.
+- [ ] 4.1.2. Qualify the mdtablefix fence control and document reuse.
+  - Requires 3.1.2 and 4.1.1.
+  - See [RFC 0003] §§3-4.
+  - Success: real positive and negative receipts for both pilots share the
+    report contract. Document opt-in use and its limits in the users' guide,
+    using Mapsplice's requirements to check the handoff to Shared Actions.
+
+## 5. Evaluate wider proof mutation after the pilots
+
+Idea: if maintaining hand-authored controls turns out to miss important proof
+gaps or impose substantial upkeep, generation may add more value than it costs
+in runtime and triage. Otherwise, retain curated controls.
+
+This phase does not block delivery of the named-control runner.
+
+### 5.1. Decide whether generated controls merit separate work
+
+What does automatic generation find that the two pilots do not, and can
+reviewers interpret the extra results within existing CI budgets? The decision
+informs any future proposal for generation or scores.
+
+- [ ] 5.1.1. Compare generation and candidate selection against the pilot
+  corpus before proposing an extension.
+  - Requires 4.1.2.
+  - See [RFC 0002], Alternatives considered, and [RFC 0003] §4.
+  - Success: a decision backed by actionable distinct findings, cost, and
+    maintenance evidence. Do not introduce a score gate in this work.
+
+[RFC 0002]: rfcs/rfc-0002-named-proof-mutation-controls.md
+[RFC 0003]: rfcs/rfc-0003-qualifying-kani-and-verus-mutation-controls.md
