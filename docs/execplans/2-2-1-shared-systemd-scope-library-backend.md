@@ -1,0 +1,515 @@
+# Deliver the shared systemd scope library backend (2.2.1)
+
+Status: DRAFT
+
+## Purpose / big picture
+
+A Python caller should be able to run one selected proof inside a temporary
+Linux user scope, a group of processes managed together by systemd. The
+reporter stays outside so it can explain what happened even if the manager
+kills every solver. An operator can inspect or recover one interrupted attempt
+without disturbing another run. Approval is required before any implementation,
+including the feasibility probe.
+
+## Constraints
+
+Only this plan changes now. Leave the roadmap open. The deliverable after
+approval is one explicitly selected library backend. Preserve the default
+process-group route, installation, selection, and existing wire formats. Never
+fall back to an uncontained proof. Install no library signal handlers.
+
+Exclude command flags, actual harness and batch wiring, and changes to their
+accounting (2.2.2). Reserve the strict Linux command lane, destructive resource
+tests, and adoption guide for 2.2.3. Exclude consumer migrations, Cuprum
+adoption (2.1.2), mutation controls, snapshot builds, releases, and host
+reconfiguration. No project budgets, paths, or proof lists belong in the
+backend.
+
+## Context and orientation
+
+At `5debb372afff8a7696cec4e2aa433d354cb48049` on main, 2.1.1 is checked. Reuse
+its delivered inventory, observation, supervision, and reporting. Its
+historical test count is no evidence for this change. The
+[scope proposal](../rfcs/rfc-0001-systemd-scopes-for-kani-and-verus.md) still
+says Proposed and describes an older tree. Netsuke's Kani precedent does not
+establish Verus behaviour.
+
+CodeGraph and the Wyvern survey locate `AttemptSupervisor` in
+`rust_prover_tools/supervision/attempt.py`, the run orchestrator in
+`supervision/run_orchestrator.py` under that package, and the Kani composition
+root in `kani_harness_run.py`. The [supervision contract][supervision] splits
+line observation from classification and documents bounded Cuprum pipes. In
+`rust_prover_tools/verus/batch.py`, `verify_proof_files` and `_ProofBatch`
+already order files and retain partial results. The future adapter boundary is
+one invocation, including its solver environment. Keep probes outside.
+
+The Makefile and Python manifest cover package units, behavioural tests, and
+documentation. The [snapshot plan][snapshot] budgets expensive builds and
+dependency changes separately. No comparable repeated scope-backend line-budget
+increases were established. Its build allowance does not apply.
+
+## Conformance basis
+
+Use [roadmap 2.2](../roadmap.md) and RFC 0001 at the revision above. The RFC
+headings map to the milestones below. No separate task terms of reference are
+supplied. Follow [documentation style](../documentation-style-guide.md), the
+[developers' guide][dev] on external commands and testing, and the
+[users' guide][users] on execution. Apply [snapshot design D6][d6] for receipt
+discipline only. These requested references are absent under `docs/` at this
+revision and supply no requirements here.
+
+- `agentic-systems-with-langgraph-and-celery.md`
+- `async-sqlalchemy-with-pg-and-falcon.md`
+- `episodic-podcast-generation-system-design.md`
+- `testing-async-falcon-endpoints.md`
+- `testing-sqlalchemy-with-pytest-and-py-pglite.md`
+
+Use `execplans` to maintain this document, `codegraph-mcp` for exploration,
+`hexagonal-architecture` for ports, `python-router` for tests and typing, and
+`kani` and `verus` for proof boundaries. All five requested specialist skills
+were available. Firecrawl confirmed the [manager interface][bus] exposes
+`RefUnit` and `UnrefUnit`. Their presence alone cannot establish retention.
+
+## Verification plan
+
+### Abstract model
+
+Before choosing transport, model a history of attempts and a manager map from a
+name to an incarnation, owner token, phase, references, and result. Each
+attempt owns an immutable run key, fresh name and independent random token,
+optional launcher status, separate verifier observation, first local request,
+first attributable cause, and capture and cleanup states. An absent reply
+leaves knowledge unknown. It never removes an entry from the map.
+
+Require valid finite budgets, a writable private receipt destination, and an
+explicit invocation. Progress from prepared through submitted, held, released
+to execute, settling, harvested, and closed or unresolved. An interrupt at any
+prefix enters settlement. Represent an incarnation by the referenced loaded
+unit with its exact description token and invocation identity when available.
+Model losing the connection as losing the hold. A closed attempt retains its
+observations and cleanup confirmation. A failed attempt can still need recovery.
+
+### Invariants and lemmas
+
+1. Initially no operation is authorized. Only acquiring a reference and
+   reading the matching identity on that connection grants authority. Recheck
+   before each stop or failed-state reset. Loss revokes authority. By
+   induction, a stale receipt cannot target a replacement while the hold
+   prevents reuse. Explicitly test the premise on a manager. Confirmed absence
+   after submission is resolved makes repeated cleanup a no-op. Unknown
+   submission or an unreadable query cannot certify absence.
+2. Append observations without overwriting an earlier cause. Within one
+   turn order confirmed runtime expiry before the watchdog. Across turns take
+   the first attributable event, including cancellation. Thus a prior watchdog
+   remains primary even after a generic timeout. Keep the local request
+   separately. For 2.2.2 this permits Kani's `timed-out` and `memory-exhausted`
+   mapping without guessing from a timeout alone.
+3. For a live resistant workload, let S be actual monotonic stop initiation
+   and G the positive grace. Checked addition gives escalation eligibility at
+   `S + G`. Increasing either term cannot decrease the sum on its valid domain.
+   Reject overflow. A late timer and an early watchdog both refute using
+   nominal runtime as S. A deadline alone proves no kill.
+4. Partition complete observations into verifier pass, fail, or absent,
+   manager success, timeout, out-of-memory (OOM), other failure, or absent,
+   confirmed cleanup or otherwise, and resource stop present or absent. Of 60
+   rows only pass with success, confirmed cleanup, and no stop is eligible.
+   Additionally veto interruption, setup failure, and mandatory evidence
+   failure. Caller zero cannot manufacture a pass. Preserve a verifier failure
+   as primary with secondary diagnostics. Missing terminal results always
+   record infrastructure failure. Missing optional journal data limits
+   attribution.
+
+### Axioms and formal verification decision
+
+Introduce no proof axioms. The manager's reference semantics, trusted same-user
+environment, monotonic clock, entropy, and filesystem durability are external
+premises. A token prevents accidental collisions, with no protection against a
+malicious manager or same-user forgery. Test the pure production transition
+against an independent history oracle. Enumerate the finite decision table and
+sample longer histories with Hypothesis. Neither establishes universal liveness
+or operating-system behaviour.
+
+No standalone backend proof is planned. The decision table is exhaustible in
+Python and the remaining uncertainty lies in process and bus effects. A Rust
+copy would need a production Python binding, native wheels beyond the current
+Hatchling package, and a refinement argument for conversions. Neither Kani nor
+Verus would verify these effects. Revisit only if a stable kernel needs
+stronger reasoning. Defer solver plumbing until then. Reject assumptions of the
+conclusion, admissions, trusted bodies, or weakened contracts.
+
+## Interfaces and dependencies
+
+Propose `rust_prover_tools.scopes` with immutable `ScopePolicy`,
+`ScopeAttempt`, and `ScopeEvidence`. Expose asynchronous
+`run_scoped(attempt, policy, observer, classify, cancellation)` and
+`recover_scope(receipt)`. The observer receives bounded live lines. The
+classifier consumes its finished observation and termination evidence. The
+invocation carries argv, working directory, environment, attempt key, and
+destinations. Return structured evidence even for incomplete settlement where
+possible. Report preflight or persistence errors explicitly with any available
+observations. No implicit success from an exception path.
+
+The pure transition emits actions. The coordinator drives narrow Python
+protocols for a referenced manager session, launcher, clocks, journal and
+receipt storage. Only the manager adapter translates systemd properties. The
+reporter controls release via a private, bounded handshake with a minimal
+in-scope helper that executes the exact payload only on consent. Use Cuprum for
+streaming and the existing `CommandSpec` and `run_command` path for bounded
+probes. Avoid shell pipelines and direct subprocess calls.
+
+No Python D-Bus client is declared. Evaluate a Linux-only `dbus-next`
+dependency for a persistent asynchronous user-bus connection in EP-M0. Require
+owner agreement on the dependency, licence, Python 3.14 support, and lock
+change before adding it. One-shot command calls cannot own the reference across
+observations. Keep imports lazy on unsupported hosts. Pytest, pytest-bdd,
+Hypothesis, and Syrupy are declared. CrossHair is absent and unnecessary for
+the finite table and scripted process tests.
+
+## Plan of work
+
+### EP-M0 feasibility probe
+
+Test the RFC's ownership premise before committing to the transport. Add a
+removable test driver under `tests/scopes/host_probe.py` and a scripted manager
+fixture. Use a private socket, check peer credentials and scope membership of
+the waiting helper, and allow exactly one release. EOF, cancellation, wrong
+identity, or deadline must leave a payload marker absent. Pin calls to the
+manager's unique bus owner. A manager restart or owner change invalidates the
+hold even on a live bus. Never automatically replay a destructive request.
+
+```bash
+python3 scripts/uv_gate.py run -- pytest -q tests/scopes/test_barrier.py
+```
+
+On an owner-approved disposable Linux host with systemd 254 or later, reachable
+user manager, unified control groups, journal access, and delegated requested
+controllers, the owner runs the following separately.
+
+```bash
+systemd-run --version
+systemctl --user show-environment >/dev/null
+python3 scripts/uv_gate.py run -- python -m pytest -q tests/scopes/host_probe.py -k retention
+```
+
+Require two executed retention cases. Run a short success and a deadline stop
+with `--collect`. Hold a reference across launcher exit, read terminal
+properties before release, confirm unload, then demonstrate safe name reuse.
+Check that a concurrent replacement cannot displace the held unit. Record
+manager and client versions, properties, timing, and exits. Missing
+prerequisites must fail explicit selection. Keep the driver outside default
+test discovery. If the premise fails, remove the prototype and dependency
+change, retain logs, and seek a revised design before proceeding.
+
+### EP-M1 policy and outcome decisions
+
+Implement the RFC's limit selection and evidence decision rules as pure values
+and transitions. Use checked integer durations with explicit units. Require
+finite positive runtime and stop grace. Model optional CPU quota, memory, swap,
+task limit, and input/output weight with explicit units and supported ranges.
+Map respectively to `CPUQuota`, `MemoryMax`, `MemorySwapMax`, `TasksMax`, and
+`IOWeight`. Preserve zero swap. Render `RuntimeMaxSec`, `TimeoutStopSec`, and
+explicit `OOMPolicy=kill`. Apply nice separately to the payload. Reject
+conflicts, overflow, invalid ranges, or unsupported controls before consent.
+Verify requested effective settings and controller availability. Refuse setup
+on rejection or missing support.
+
+```bash
+python3 scripts/uv_gate.py run -- pytest -q rust_prover_tools/unittests/test_scope_policy.py
+python3 scripts/uv_gate.py run -- pytest -q tests/scopes/test_decisions.py
+```
+
+Use a fake monotonic clock, policy builders, and independent expected rows. Run
+all 60 combinations with zero, seven, signal, and unavailable caller status.
+Independently test each additional veto on the eligible row, both requested and
+observed stops, and a success-looking line followed by exit seven, signal, or
+missing status. Preserve contradictory raw facts and reject overall success on
+abnormal or unknown caller termination. Include both stop orders, a tie,
+runtime alone, generic escalation, and cancellation. Generate early and late
+stops and times one tick before, at, and after eligibility. Challenge the suite
+by swapping in nominal runtime or accepting zero plus timeout. Require a
+specific assertion failure for each temporary change, restore it, and rerun.
+Roll back the isolated policy commit if these decisions cannot be justified.
+
+### EP-M2 ownership and settlement
+
+Implement the RFC's attempt lifecycle over the ports. Exclusively create a
+private attempt directory. Persist run key, attempt ordinal, fresh unit and
+token, policy, capture path, and start time before launch. Arm cleanup before
+submission. Use `systemd-run --user --scope --expand-environment=no` with
+explicit unit, token description, and separate argv elements. Preserve cwd,
+streams, literal dollar signs, and `VERUS_Z3_PATH` without logging environment
+values. Use `--collect` routinely. Omit it for deferred failure inspection.
+
+On lost acknowledgement reconcile the original identity, including late
+creation. Until submission settles, an early absent lookup is inconclusive.
+Never release an unverified payload. Drain both pipes outside the scope. On
+interruption, capture failure, or observer error, keep draining safely, request
+an exact owned stop if active, and settle even before first output. Wait for
+both terminal state and launcher reap. Bound individual calls, reaping, drain,
+harvesting, and unload within an independent monotonic reporter deadline with
+cleanup time reserved. Never renew it on retries. Shield a single bounded
+settlement task from repeated cancellation, persist partial evidence, then
+propagate cancellation. Inject it before submission, during the handshake, and
+during final publication.
+
+Harvest terminal properties while held. Reset only a still-loaded owned failed
+diagnostic unit after durable capture. Release the reference in all paths and
+confirm unload. Treat mismatches, failed queries, and expired waits as
+unconfirmed. On reporter death the connection drops and manager limits remain.
+Recovery reacquires and validates before following the same steps. Retain the
+original receipt on ambiguity.
+
+```bash
+python3 scripts/uv_gate.py run -- pytest -q tests/scopes/test_lifecycle.py
+python3 scripts/uv_gate.py run -- pytest -q tests/scopes/model_history.py
+```
+
+The first suite checks the manager transcript and real helper pipes with pytest
+fixtures for collision, lost reply, late creation, disconnect, owner change,
+failed reset, duplicate cancellation, and repeated recovery. The second is an
+explicitly selected Hypothesis rule-based state machine. Run 100 examples of up
+to 40 steps over two reusable names with fresh tokens, concurrent attempts,
+collection, stops, faults, and interrupted prefixes. Compare every destructive
+action to the independent manager map. Require named regressions for reuse and
+lost reply. Removing the token check must fail on a foreign stop. Preserve
+shrunk traces. Revert the coordinator and adapter together after reconciling
+live receipts.
+
+### EP-M3 durable evidence and library delivery
+
+Publish a versioned per-attempt sidecar without changing strict Kani version
+one events or reports. Link by run and harness attempt or batch and file
+ordinal, including repeated paths. Flush bounded live output. Write private
+temporary records, sync, atomically replace, and sync the directory. Test
+restart at each boundary. Preserve the last readable receipt on write error.
+Record the policy and identity, capture location, caller exit or signal,
+verifier verdict, first request and attributed cause, raw manager result,
+monotonic active and inactive times, cleanup, and secondary errors. Label unit
+control-group memory separately from job and host samples.
+
+Restrict journal reads to the exact user unit, boot, and attempt time window,
+checking invocation identity where available. Bound bytes and elapsed time.
+Mark absent, truncated, or unreadable data. Require positive evidence for
+runtime attribution and a kill record for escalation. Never infer either from a
+job OOM counter or silence.
+
+```bash
+python3 scripts/uv_gate.py run -- pytest -q tests/scopes/test_evidence.py tests/scopes/test_library.py
+python3 scripts/uv_gate.py run -- pytest -q tests/test_supervision_runner_publication.py
+python3 scripts/uv_gate.py run -- pytest -q rust_prover_tools/unittests/test_verus_verify.py
+```
+
+Use pytest-bdd in `test_library.py` with `tests/scopes/library.feature`. Drive
+the public library with Kani-shaped and Verus-shaped invocations, a real
+temporary directory, tiny executable fixtures, scripted bus and journal, and a
+controlled clock. Verify a passing attempt, exit seven with manager success,
+zero with missing result, repeated files, literal arguments, lost reporter
+recovery, and a failed verifier followed by disk and cleanup errors. Reopen
+persisted evidence in a fresh process. Inject unrelated journal lines. Use
+Syrupy for normalized complete, partial, and recovered records. Mask only
+volatile fields and check their relationships separately. Keep existing
+default-route tests green without a user manager.
+
+The owner repeats EP-M0 against production and runs the library smoke test.
+
+```bash
+python3 scripts/uv_gate.py run -- python -m pytest -q tests/scopes/host_probe.py -k library
+```
+
+Require real short success, exit seven with retained caller status, and
+cancellation with no surviving owned workload. Verify fresh-process readback,
+unload, and stale recovery leaving a replacement untouched. Keep OOM, resistant
+descendants, both public commands, and hosted acceptance in 2.2.3. No audio or
+special hardware is involved.
+
+Document policy, example library calls, failure interpretation, and recovery in
+the [users' guide][users]. Record ownership, proof limits, and the reuse
+contract in `docs/systemd-scope-backend.md`, cross-linked from the
+[supervision design][supervision]. Record the transport decision in a linked
+architectural decision record following project style. Update
+`docs/repository-layout.md` and the [developers' guide][dev] with port
+ownership, fixture reuse, commands, and handoff. Both future adapters supply
+invocations and observations to the same coordinator.
+
+## Concrete steps and milestone gates
+
+From the repository root, implement each named fixture and failing test first.
+Record the expected behavioural failure before production changes. The proposed
+test files above are future targets. At every plateau run its focused checks,
+then the following sequentially on the same candidate.
+
+```bash
+set -eo pipefail
+: "${milestone:?set the milestone identifier}"
+logdir=$(mktemp -d "/tmp/221-$milestone.XXXXXX")
+for gate in fmt check-fmt typecheck lint test markdownlint nixie
+do
+  result=0
+  make "$gate" 2>&1 | tee "$logdir/$gate.log" || result=$?
+  echo "$gate $result" >> "$logdir/exits"
+  if [ "$result" -ne 0 ]; then exit "$result"; fi
+done
+git diff --check
+```
+
+Set `milestone` to the current EP identifier. Retain each exit and log,
+including failed attempts, under a fresh run identifier. Recheck the diff after
+formatting. The current Makefile runs Ruff and table checks in
+`make check-fmt`, ty in `make typecheck`, Ruff, Pylint, and interrogate in
+`make lint`, and pytest with xdist in `make test`. `make markdownlint` includes
+`make spelling`. `make nixie` checks Mermaid. Require zero exits, expected test
+counts, and review of skips. A skipped obligation remains open. Model, host,
+and consumer runs are separate. Do not silently install tools or accept
+unrelated generated changes.
+
+## Validation and acceptance
+
+At each milestone compare the candidate against the cited RFC section, review
+dependency and schema drift, and retain revision, test identifiers, logs,
+exits, and negative controls. Gate each atomic commit and push it. Use the
+repository checkpoint convention between milestones. Require the complete local
+sequence before milestone publication. Only close 2.2.1 after the approved
+library, documentation, model, and real library receipts are complete and
+reviewed. Keep later acceptance independently open.
+
+### Operator and proof handoff
+
+The owner alone approves the plan, dependency, host, resource policy,
+publication channel, and consumer selection. No publication or consumer
+execution is authorized by planning. For release and adoption retain a separate
+receipt chain. Candidate real consumer references observed during planning are
+Netsuke `31c5b199b065810c69a2ced82ee32d8365726b8f` and Cuprum
+`6cb5e0b47ee63c75ae8ee7d7241b9c0a6470496e`. Verify the selected targets and
+pins on a fresh checkout before use. Neither reference implies adoption. Record
+any replacement immutable revision and why.
+
+For each applicable consumer the owner supplies an approved published wheel URL
+and digest, fresh environment path, clean checkout, exact commit, and reviewed
+nonempty proof inventory. Record publication run, source revision, index,
+filename, and digest. Run outside the producer checkout.
+
+```bash
+set -eu
+cd "$consumer"
+test "$(git rev-parse HEAD)" = "$revision"
+test -z "$(git status --porcelain)"
+uv venv --python 3.14 "$venv"
+uv pip install --python "$venv/bin/python" "$wheel_url#sha256=$digest"
+uv pip show --python "$venv/bin/python" rust-prover-tools
+export PATH="$venv/bin:$PATH"
+prover-tools --help
+```
+
+Require the released version and installed location, rejecting a local checkout
+or digest mismatch. In fresh, isolated consumer build directories with approved
+tooling, run the applicable groups below. Supply the actual package and
+installation root and each reviewed Verus file and pinned binary. Record
+resolved binary paths, versions, checksum receipts, Rust toolchain, solver,
+environment choices, and raw logs.
+
+```bash
+prover-tools kani check-version --repo-root .
+prover-tools kani harnesses run --repo-root . --package "$package" --installation "$kani_root" --cwd .
+```
+
+```bash
+"$verus_bin" --version
+prover-tools verus run --repo-root . --verus-bin "$verus_bin" --proof-file "$proof" --extra-arg=--no-cheating
+```
+
+Require matching pins, full selected harness and file counts, expected covers
+and unwinding checks, and clean verified summaries with zero errors. Audit
+trust annotations transitively. Unsupported no-cheating mode leaves that
+evidence open. Repeat with a disposable deliberately false assertion for each
+prover and require rejection at the intended assertion. Restore clean inputs
+and rerun. Build errors, setup failures, empty selections, timeouts, and
+manager success cannot establish proof. Archive operational handoff with owner,
+limits, recovery contacts, residual units, and rollback version. These commands
+exercise existing routes. Repeat through the scoped commands once 2.2.2 defines
+them for 2.2.3 acceptance. Do not credit these receipts as verification of the
+Python backend.
+
+## Idempotence and recovery
+
+Use a fresh key on retries and retain prior receipts. Stop new submissions on
+uncertainty. The owner inspects the exact recorded name with
+`systemctl --user show "$unit"` and invokes the library's
+`recover_scope(receipt)` through the documented asynchronous example. Require
+confirmed absence or matching held identity before cleanup. Never reset a
+pattern or all failures. Escalate unresolved ownership with the receipt intact.
+Revert dependent commits newest first after draining owned attempts. Preserve a
+matching reader for archived sidecars and restore the previous package pin if
+distributed. Planning alone rolls back by reverting the single plan commit.
+
+## Tolerances (exception triggers)
+
+Proposed cumulative review limits from the approved implementation base,
+measured by additions plus deletions using `git diff --numstat BASE`, exclude
+all ExecPlans. Count executable hunks including tests as code, manifest and
+lock data as configuration, and prose as documentation. Include generated
+changes. No transfers between categories.
+
+- Code allows 3,600 lines for policy, coordinator, transport, fixtures, and
+  tests plus 900 for fault and recovery cases.
+- Configuration allows 100 lines for dependency and test settings plus 200
+  for lock resolution.
+- Documentation allows 500 lines for design and guides plus 150 for the
+  decision record and examples.
+
+At any limit, new dependency beyond the approved choice, change of public
+scope, failed retention premise, or conflict with an invariant, stop, mark
+BLOCKED, record affected links, options, and trade-offs, and obtain explicit
+owner approval. Reconcile upstream design and evidence before resuming.
+
+## Risks
+
+Fast collection can hide failures. EP-M0 tests retention first. Pipe
+backpressure and cancellation can strand work. EP-M2 bounds settlement
+independently. Journal permissions and disk exhaustion can erase context. EP-M3
+retains partial facts and tests recovery. A host without delegation blocks the
+host receipt and cannot qualify by simulation.
+
+## Progress
+
+- [x] 2026-12-19 UTC. Confirmed branch, upstream task state, and design seams.
+- [x] 2026-12-19 UTC. Drafted and reviewed the library contract.
+- [ ] Obtain explicit implementation approval.
+- [ ] EP-M0 demonstrate reference retention.
+- [ ] EP-M1 validate policy and decisions.
+- [ ] EP-M2 establish ownership and bounded settlement.
+- [ ] EP-M3 deliver evidence, documentation, and library smoke receipts.
+
+## Surprises & discoveries
+
+CodeGraph semantic queries succeeded, but the workspace reindex timed out after
+300 seconds. Reconfirm symbols against the implementation revision before
+editing. No alternative code explorer was used.
+
+The RFC baseline predates the surveyed batch code. The current batch already
+records invocation timing. Preserve it separately from scope timestamps. Five
+requested documents are absent as recorded above.
+
+## Decision log
+
+On 19 December 2026 the lifecycle review identified a stale manager and an
+unverified helper as separate risks. Require both owner continuity and
+membership checks. The verification review separated classification from line
+observation and added explicit cancellation and contradictory-status tests.
+These decisions remain proposals until approval.
+
+## Outcomes & retrospective
+
+Planning only. No library, proof, host, or release outcome is claimed. Record
+actual evidence and deviations here after each approved milestone.
+
+## Revision note
+
+Initial draft incorporates the Wyvern survey and community review. The first
+implementation decision depends on real reference retention.
+
+[supervision]: ../kani-supervised-execution.md
+[snapshot]: kani-monthly-snapshot-distribution.md
+[dev]: ../developers-guide.md
+[users]: ../users-guide.md
+[d6]: ../kani-snapshot-distribution-design.md#d6-evidence-and-operational-handoff
+[bus]: https://man7.org/linux/man-pages/man5/org.freedesktop.systemd1.5.html
