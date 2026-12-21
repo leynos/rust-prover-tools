@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import sys
 import typing as typ
+from unittest import mock
 
 import pytest
 
@@ -40,3 +41,41 @@ def test_connect_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     asyncio.run(probe())
     assert len(observed) == 1, "connect never awaited or replayed"
     assert observed[0].fileno() == -1, "leaked timed-out descriptor"
+
+
+@pytest.mark.parametrize("body", [[], [""], ["/other"], [42]])
+def test_invalid_lookup(body: list[object]) -> None:
+    """Reject malformed object paths before the cleanup decision.
+
+    Parameters
+    ----------
+    body : list[object]
+        Invalid success payload from a scripted GetUnit call.
+    """
+    with pytest.raises(ConnectionError):
+        bus._unit_path(mock.Mock(body=body))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux-only D-Bus adapter")
+def test_authentication_eof(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop on the first empty authentication read, without a real bus.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Supply a closed peer and fail immediately on a second receive.
+    """
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/missing-probe-bus")
+
+    async def probe() -> None:
+        """Bound the negative control even for the unmodified client."""
+        loop = asyncio.get_running_loop()
+        monkeypatch.setattr(loop, "sock_connect", mock.AsyncMock())
+        monkeypatch.setattr(loop, "sock_sendall", mock.AsyncMock())
+        recv = mock.AsyncMock(side_effect=[b"", AssertionError("read after EOF")])
+        monkeypatch.setattr(loop, "sock_recv", recv)
+        with pytest.raises(ConnectionError):
+            await bus.open_wire()
+        recv.assert_awaited_once()
+
+    asyncio.run(probe())

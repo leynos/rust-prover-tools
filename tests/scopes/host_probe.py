@@ -117,5 +117,7 @@ async def _readback(record: ScopeEvidence, capture: Path) -> None:
         "print(load(Path(sys.argv[1])).invocation)",
         str(capture.parent / "scope.json"),
     )
-    if check.exit_code or (check.stdout or "").strip() != record.invocation:
+    if check.exit_code:
+        pytest.fail("fresh interpreter could not decode the receipt")
+    if (check.stdout or "").strip() != record.invocation:
         pytest.fail("fresh interpreter could not recover the invocation")

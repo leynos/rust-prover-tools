@@ -16,7 +16,8 @@ from rust_prover_tools.scopes import ScopeEvidence, ScopePolicy, storage
 
 
 @pytest.mark.parametrize(
-    "field", ["cleaned", "submitted", "diagnostic", "interrupted", "setup_failed"]
+    "field",
+    ["cleaned", "submitted", "diagnostic", "interrupted", "setup_failed", "escalated"],
 )
 def test_invalid_flag(tmp_path: Path, field: str) -> None:
     """A nonempty string must never certify cleanup or permit a reset."""
