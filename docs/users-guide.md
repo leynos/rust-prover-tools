@@ -1233,7 +1233,7 @@ import asyncio
 from pathlib import Path
 from uuid import uuid4
 
-from rust_prover_tools.scopes import ScopeAttempt, ScopePolicy, run_scoped
+from rust_prover_tools.scopes import Request, ScopeAttempt, ScopePolicy, run_scoped
 from rust_prover_tools.supervision.launch_command import LaunchCommand
 
 Path("target").mkdir(exist_ok=True)
@@ -1248,13 +1248,24 @@ evidence = asyncio.run(
     run_scoped(attempt, ScopePolicy(runtime_us=60_000_000, grace_us=5_000_000))
 )
 print(evidence.status, evidence.manager, evidence.outcome.primary)
+if evidence.stops.request is Request.EVIDENCE:
+    print("Evidence collection failed", evidence.errors)
+elif evidence.stops.request is Request.CANCEL:
+    print("Caller cancelled the attempt")
 ```
 
 `runtime_us` and `grace_us` are positive microseconds. Optional policy fields
 set CPU quota in percent, memory and swap in bytes, task count, I/O weight, and
-payload nice level. The library refuses unsupported or rejected settings before
-it releases the waiting helper. A request never falls back to an uncontained
+payload nice level. Omit `nice` to inherit priority. A requested priority
+increase must fit the current process limit or the launch fails before
+submission. The library refuses unsupported or rejected settings before it
+releases the waiting helper. A request never falls back to an uncontained
 invocation.
+
+Enable DEBUG on `rust_prover_tools.scopes` to trace launch, consent and
+cleanup. The
+[event reference](developers-guide.md#shared-systemd-scope-backend) explains
+the structured fields.
 
 The attempt directory is private and must not already exist. Its `scope.json`
 receipt records the generated unit, ownership token, caller status, manager
@@ -1262,6 +1273,15 @@ result, timing and cleanup. `output.log` contains bounded live lines. The
 observer and classifier are optional callbacks. A classifier returns
 `Verifier.PASS`, `Verifier.FAIL`, or `None`. The structured `ScopeEvidence`
 remains available when setup or settlement fails.
+
+Check `evidence.stops.request` to distinguish a reporter stop from caller
+cancellation. An output capture or observer failure that triggers a stop records
+`Request.EVIDENCE` (`"evidence"` in the receipt). Inspect `evidence.errors`
+and the capture destination before retrying. Caller cancellation records
+`Request.CANCEL` (`"cancel"`). A close error after the process has already
+finished can add a diagnostic without requesting a stop. The first attributed
+cause and any verifier failure remain available. The example has no verifier
+classifier, so a zero exit status alone cannot produce a passing proof verdict.
 
 If the reporter exits unexpectedly, first confirm that no other process is
 writing the receipt. In the launch directory, run

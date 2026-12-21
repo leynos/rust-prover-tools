@@ -19,7 +19,7 @@ if typ.TYPE_CHECKING:
 def test_connect_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     """A stalled socket connect must yield and be cancelled on the caller's loop."""
     monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/missing-probe-bus")
-    monkeypatch.setattr(bus, "_CONNECT_SECONDS", 0.1, raising=False)
+    monkeypatch.setattr(bus, "_CONNECT_SECONDS", 0.1)
     observed = []
 
     async def probe() -> None:

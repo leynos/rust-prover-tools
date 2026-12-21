@@ -144,3 +144,49 @@ def test_failed_exit(monkeypatch: pytest.MonkeyPatch) -> None:
     result = asyncio.run(journal.collect(RECORD))
     assert result.journal_state == "unreadable", "nonzero exit ignored"
     assert result.stops.cause is None, "failed query attributed a stop"
+
+
+@pytest.mark.parametrize(("rows", "state"), [(32, "complete"), (33, "truncated")])
+def test_row_limit(rows: int, state: str) -> None:
+    """Keep the count boundary and discard the overflow witness row.
+
+    Parameters
+    ----------
+    rows : int
+        Number of matching rows supplied to the bounded filter.
+    state : str
+        Expected completeness classification.
+    """
+    result = journal.filter_lines(RECORD, [_line()] * rows)
+    assert result.journal_state == state, "journal row limit classification"
+    assert len(result.journal) == 32, "journal retained an overflow row"
+
+
+@pytest.mark.parametrize(("size", "state"), [(16384, "complete"), (16385, "truncated")])
+def test_byte_limit(monkeypatch: pytest.MonkeyPatch, size: int, state: str) -> None:
+    """Mark overflow only when the encoded row crosses the journal byte cap.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Replace the bounded command runner with a controlled one-row stream.
+    size : int
+        Encoded bytes plus the newline charged by the collector.
+    state : str
+        Expected completeness classification.
+    """
+    base = _line()
+    line = base[:-1] + ',"padding":"' + ("x" * (size - len(base.encode()) - 14)) + '"}'
+    assert len(line.encode()) + 1 == size, (
+        "fixture did not reach requested byte boundary"
+    )
+
+    def fake(spec: CommandSpec) -> CommandResult:
+        """Stream one row and complete the bounded command normally."""
+        assert spec.on_line, "probe has no bounded row collector"
+        spec.on_line(cuprum.LineEvent("stdout", 0.0, line))
+        return CommandResult(stdout="", stderr="", exit_code=0)
+
+    monkeypatch.setattr(journal, "run_command", fake)
+    result = journal._probe(RECORD)
+    assert result.journal_state == state, "journal byte limit classification"

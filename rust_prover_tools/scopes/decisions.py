@@ -1,4 +1,7 @@
-"""Reconcile proof observations without losing conflicting termination evidence."""
+"""Reconcile observations and emit pure lifecycle actions for the coordinator.
+
+Keep first stop causes independent of launcher status and verifier outcomes.
+"""
 
 from __future__ import annotations
 
@@ -6,11 +9,28 @@ import dataclasses as dc
 import enum
 
 
+class ManagerResult(enum.StrEnum):
+    """Classify adapter results without discarding the raw evidence."""
+
+    SUCCESS = "success"
+    OOM = "oom-kill"
+    OTHER = "other"
+    UNKNOWN = "unknown"
+
+    @classmethod
+    def from_raw(cls, value: str | None) -> ManagerResult:
+        """Keep unfamiliar present results distinct from absent evidence."""
+        if value is None:
+            return cls.UNKNOWN
+        return {"success": cls.SUCCESS, "oom-kill": cls.OOM}.get(value, cls.OTHER)
+
+
 class Request(enum.StrEnum):
     """Stop requests originating in the reporter."""
 
     WATCHDOG = "watchdog"
     CANCEL = "cancel"
+    EVIDENCE = "evidence"
 
 
 class Cause(enum.StrEnum):
@@ -18,6 +38,7 @@ class Cause(enum.StrEnum):
 
     WATCHDOG = "watchdog"
     CANCEL = "cancel"
+    EVIDENCE = "evidence"
     RUNTIME = "runtime"
     OOM = "oom-kill"
 
@@ -84,7 +105,7 @@ class Outcome:
         """Require positive agreement from every mandatory observation."""
         return all((
             self.verifier is Verifier.PASS,
-            self.manager == "success",
+            ManagerResult.from_raw(self.manager) is ManagerResult.SUCCESS,
             self.status == 0,
             self.cleaned,
             self.stops == Stops(),
@@ -96,7 +117,10 @@ class Outcome:
     @property
     def infrastructure_failure(self) -> bool:
         """Surface missing terminal evidence even alongside a proof failure."""
-        unattributed = self.manager != "success" and self.stops.cause is None
+        unattributed = (
+            ManagerResult.from_raw(self.manager) is not ManagerResult.SUCCESS
+            and self.stops.cause is None
+        )
         return any((
             self.primary is Primary.INFRASTRUCTURE,
             self.manager is None,
@@ -116,7 +140,12 @@ class Outcome:
             return Primary.VERIFIER
         if self.interrupted and self.stops.cause is None:
             return Primary.INTERRUPTED
-        return Primary(self.stops.cause or self.stops.request or Primary.INFRASTRUCTURE)
+        event = self.stops.cause or self.stops.request
+        return (
+            Primary.INFRASTRUCTURE
+            if event == Cause.EVIDENCE
+            else Primary(event or Primary.INFRASTRUCTURE)
+        )
 
 
 @dc.dataclass(frozen=True, kw_only=True)

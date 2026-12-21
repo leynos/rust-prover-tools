@@ -8,6 +8,10 @@ after systemd stops the payload. This library supplies an invocation boundary.
 It does not configure repository budgets, select proof files, or change
 existing CLI routes.
 
+The Linux-only asynchronous client in `scopes.bus` loads lazily.
+`pyproject.toml` and `uv.lock` pin `dbus-next==0.2.3`. Recheck connection
+shutdown and reference retention on Python 3.14 before changing the pin.
+
 ## Ownership and release
 
 Each attempt receives a fresh unit name and a random ownership token stored in
@@ -35,6 +39,12 @@ success, manager success, caller status zero, confirmed cleanup, and no stop or
 setup veto. Missing terminal evidence is an infrastructure failure. A verifier
 failure remains the primary result when capture or cleanup also fails.
 
+If evidence collection fails and the reporter requests a stop, the receipt
+records `Request.EVIDENCE`. Its first cause is `Cause.EVIDENCE` unless a prior
+event already explains termination. This is an infrastructure failure. A caller
+cancellation records `Request.CANCEL`. Neither request changes the raw process
+status or manager result.
+
 Journal evidence is restricted to the exact unit and attempt window and is
 bounded by bytes and time. Runtime expiry requires a positive runtime-limit
 record. Kill escalation requires a positive kill record. Silence, generic
@@ -52,6 +62,12 @@ fails, the new receipt may already be visible but durability is unconfirmed.
 when the recorded identity matches. It never replays launch, stop, or reset
 after ownership becomes unknown. Keep unresolved receipts for operator
 inspection.
+
+The reporter emits
+[structured events](developers-guide.md#shared-systemd-scope-backend) for live
+diagnosis. Only the synced receipt and its adjacent dispatch markers survive a
+reporter restart as recovery inputs. A debug event cannot establish that the
+manager received a stop or reset.
 
 ## Verification boundary
 

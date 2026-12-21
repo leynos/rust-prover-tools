@@ -1,12 +1,11 @@
-"""Translate explicit scope budgets and check the manager's effective values."""
+"""Validate immutable resource budgets before a caller selects scope execution.
+
+The manager adapter translates these domain units into systemd properties.
+"""
 
 from __future__ import annotations
 
 import dataclasses as dc
-import typing as typ
-
-if typ.TYPE_CHECKING:
-    import collections.abc as cabc
 
 # The all-ones value represents infinity on the manager interface.
 _MAX = (1 << 64) - 2
@@ -22,7 +21,20 @@ def _check(name: str, value: int, low: int, high: int) -> None:
 
 @dc.dataclass(frozen=True, slots=True)
 class ScopePolicy:
-    """Require finite microsecond budgets and optionally limit delegated resources."""
+    """Require finite budgets and optionally limit delegated resources.
+
+    Parameters
+    ----------
+    runtime_us, grace_us : int
+        Positive finite microseconds for execution and stop grace.
+    cpu_percent, memory_bytes, swap_bytes, tasks, io_weight, nice : int or None
+        Optional limits in percent, bytes, task count, weight and priority.
+
+    Raises
+    ------
+    ValueError
+        A value is non-integral, out of range or the combined deadline overflows.
+    """
 
     runtime_us: int
     grace_us: int
@@ -50,57 +62,22 @@ class ScopePolicy:
                 _check(field, value, low, high)
 
     def escalation_us(self, start_us: int) -> int:
-        """Compute eligibility from actual stop initiation, never infer a kill."""
+        """Compute eligibility from actual stop initiation, never infer a kill.
+
+        Parameters
+        ----------
+        start_us : int
+            Actual monotonic stop initiation time.
+
+        Returns
+        -------
+        int
+            Earliest permitted escalation time.
+
+        Raises
+        ------
+        ValueError
+            The start time is invalid or addition overflows.
+        """
         _check("start_us", start_us, 0, _MAX - self.grace_us)
         return start_us + self.grace_us
-
-    def properties(self) -> dict[str, str]:
-        """Render systemd-run properties, leaving nice to the payload helper."""
-        result = {
-            "RuntimeMaxSec": f"{self.runtime_us}us",
-            "TimeoutStopSec": f"{self.grace_us}us",
-            "OOMPolicy": "kill",
-        }
-        for key, (_, value) in self._limits().items():
-            if value is not None:
-                result[key] = f"{value}%" if key == "CPUQuota" else str(value)
-        return result
-
-    def _limits(self) -> dict[str, tuple[str, int | None]]:
-        """Pair optional property names with the controller that enforces them."""
-        return {
-            "CPUQuota": ("cpu", self.cpu_percent),
-            "MemoryMax": ("memory", self.memory_bytes),
-            "MemorySwapMax": ("memory", self.swap_bytes),
-            "TasksMax": ("pids", self.tasks),
-            "IOWeight": ("io", self.io_weight),
-        }
-
-    def _expected(self, controllers: cabc.Collection[str]) -> dict[str, object]:
-        """Translate requested units only for delegated controllers."""
-        expected: dict[str, object] = {
-            "RuntimeMaxUSec": self.runtime_us,
-            "TimeoutStopUSec": self.grace_us,
-            "OOMPolicy": "kill",
-        }
-        for key, (controller, value) in self._limits().items():
-            if value is None:
-                continue
-            if controller not in controllers:
-                message = f"missing delegated controller: {controller}"
-                raise ValueError(message)
-            if key == "CPUQuota":
-                expected["CPUQuotaPerSecUSec"] = value * _US_PER_PERCENT
-            else:
-                expected[key] = value
-        return expected
-
-    def verify(
-        self, settings: cabc.Mapping[str, object], controllers: cabc.Collection[str]
-    ) -> None:
-        """Require delegation and exact unwrapped Scope values before consent."""
-        for key, setting in self._expected(controllers).items():
-            actual = settings.get(key)
-            if type(actual) is not type(setting) or actual != setting:
-                message = f"missing or rejected scope property: {key}"
-                raise ValueError(message)

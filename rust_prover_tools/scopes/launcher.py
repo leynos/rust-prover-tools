@@ -1,4 +1,7 @@
-"""Launch a waiting scope helper and drain both pipes outside the scope."""
+"""Authenticate the helper and drain payload streams for the lifecycle coordinator.
+
+Manager settings are rendered into systemd-run arguments before scheduling.
+"""
 
 from __future__ import annotations
 
@@ -22,6 +25,8 @@ from cuprum.sh.stdio import StdioTarget
 from rust_prover_tools.supervision.launch_command import LaunchCommand
 from rust_prover_tools.supervision.launch_pid import PidRecorder
 from rust_prover_tools.supervision.pipe_drain import DrainConfig, PipeDrain, command_for
+
+from .manager import Settings
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -166,6 +171,7 @@ def start(
     on_line: cabc.Callable[[OutputLine], None],
 ) -> Running:
     """Start the launcher in the caller's directory with literal argv."""
+    _priority(policy)
     running = Running(attempt.command)
     unit, token = identity
     argv = (
@@ -176,7 +182,7 @@ def start(
         *(("--collect",) if not attempt.diagnostic else ()),
         f"--unit={unit}",
         f"--description={token}",
-        *(f"--property={k}={v}" for k, v in policy.properties().items()),
+        *(f"--property={k}={v}" for k, v in Settings(policy).properties().items()),
         "--",
         sys.executable,
         "-I",
@@ -196,3 +202,20 @@ def start(
     command = LaunchCommand(argv, attempt.command.cwd)
     running.task = asyncio.create_task(_run(command, running.recorder, config))
     return running
+
+
+def _priority(policy: ScopePolicy) -> None:
+    """Reject an unappliable priority before submitting any scope."""
+    import resource
+
+    if policy.nice is not None:
+        limit = resource.getrlimit(resource.RLIMIT_NICE)[0]
+        if limit == resource.RLIM_INFINITY:
+            return
+        minimum = min(
+            os.getpriority(os.PRIO_PROCESS, 0),
+            20 - limit,
+        )
+        if policy.nice < minimum:
+            message = "requested nice exceeds the process priority limit"
+            raise PermissionError(message)

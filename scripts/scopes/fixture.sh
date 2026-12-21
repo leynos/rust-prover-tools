@@ -117,7 +117,7 @@ main() {
     cp scripts/scopes/Containerfile pyproject.toml uv.lock "$(command -v uv)" "$work/context"
     cp tests/scopes/{__init__,barrier,waiting,retention_support,host_probe}.py "$work/scopes"
     mkdir -p "$work/rust_prover_tools"/{supervision,scopes}
-    cp rust_prover_tools/{__init__,pure,commands,errors}.py "$work/rust_prover_tools"
+    cp rust_prover_tools/{__init__,pure,commands,errors,observability}.py "$work/rust_prover_tools"
     for package in supervision scopes; do
         cp rust_prover_tools/"$package"/*.py "$work/rust_prover_tools/$package"
     done
