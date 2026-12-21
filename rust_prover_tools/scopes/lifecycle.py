@@ -10,7 +10,7 @@ import typing as typ
 from pathlib import Path
 
 from . import journal, launcher, manager, storage
-from .decisions import Request
+from .decisions import Progress, Request
 from .manager import controls as _controls
 from .models import Callbacks, ScopeEvidence
 
@@ -43,6 +43,13 @@ class _Run:
     cancelled: bool = False
     released: bool = False
     sampled: bool = False
+
+    def progress(self) -> Progress:
+        """Project the latest durable identity and submission knowledge."""
+        r = self.record
+        return Progress(
+            submitted=r.submitted, known=bool(r.invocation), diagnostic=r.diagnostic
+        )
 
     def error(self, stage: str, exc: BaseException) -> None:
         """Do not serialize exceptions that could include payload or environment."""
@@ -162,7 +169,7 @@ class _Run:
             if self.stopping():
                 return
             self.record = dc.replace(self.record, submitted=True)
-            if not self.save():
+            if self.progress().launch(published=self.save()) == "abort":
                 self.record = dc.replace(self.record, submitted=False)
                 return
             self.running = self._launch(item)
@@ -216,7 +223,8 @@ class _Run:
         """Wait for descendants, stopping only on a failed or interrupted path."""
         requested = False
         while (facts := await held.read()).state not in _TERMINAL:
-            if not requested and self.should_stop():
+            stopping = not requested and self.should_stop()
+            if self.progress().active(stopping=stopping, requested=requested) == "stop":
                 requested = True
                 if storage.reserve(self.path, "stop.requested"):
                     await held.stop()
@@ -235,20 +243,19 @@ class _Run:
             stops=self.record.stops.observe(oom=facts.result == "oom-kill"),
         )
         self.record = await journal.collect(self.record)
-        diagnostic_failure = self.record.diagnostic and facts.state == "failed"
-        published = self.save()
-        if not published or not diagnostic_failure:
-            return
-        if storage.reserve(self.path, "reset.requested"):
+        action = self.progress().terminal(
+            failed=facts.state == "failed", published=self.save()
+        )
+        if action == "reset" and storage.reserve(self.path, "reset.requested"):
             await held.reset()
 
     async def reconcile(self) -> None:
         """Keep querying until a late submission arrives or uncertainty remains."""
-        if not self.record.submitted:
+        if self.progress().reconcile() == "clean":
             self.record = dc.replace(self.record, cleaned=True)
             return
         while not (held := await self.acquire()):
-            if self.record.invocation:
+            if self.progress().absent() == "clean":
                 self.record = dc.replace(self.record, cleaned=True)
                 return
             await asyncio.sleep(_POLL)
@@ -383,7 +390,7 @@ async def recover_scope(receipt: Path) -> ScopeEvidence:
 
 async def _recover(run: _Run) -> ScopeEvidence:
     """Acquire authority inside the shield so interruption cannot abandon it."""
-    if run.record.submitted:
+    if run.progress().reconcile() == "acquire":
         try:
             async with asyncio.timeout(5):
                 run.bus = await manager.connect()
