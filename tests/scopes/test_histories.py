@@ -8,7 +8,7 @@ import typing as typ
 
 import pytest
 
-from rust_prover_tools.scopes import journal, recover_scope, run_scoped, storage
+from rust_prover_tools.scopes import lifecycle, recover_scope, run_scoped, storage
 from rust_prover_tools.scopes.decisions import Cause, Request
 
 from .test_lifecycle import POLICY, Script, attempt, install
@@ -88,7 +88,7 @@ def test_watchdog_order(
             return False
         return Request.WATCHDOG
 
-    monkeypatch.setattr(journal, "collect", collect)
+    lifecycle._Ports().collect = collect
     record = asyncio.run(run_scoped(attempt(tmp_path), POLICY, cancellation=request))
     expected = Cause.WATCHDOG if order == "watchdog" else Cause.RUNTIME
     assert record.stops.cause == expected, "incorrect first cause"

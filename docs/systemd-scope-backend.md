@@ -21,6 +21,13 @@ manager's unique owner. The reporter acquires a reference, checks the token,
 invocation identity, active state, effective policy, and helper cgroup, then
 releases the helper once.
 
+One coordinator holds the same connection from consent through settlement.
+Splitting those steps between independent owners would let cancellation
+interrupt the transfer of a live reference. The coordinator can instead finish
+cleanup with the authority it acquired before releasing the helper. Private
+adapters let tests substitute launch, storage and environment inputs without
+giving public callers control over identity checks.
+
 A manager owner change invalidates the connection. Stop and reset operations
 recheck identity while the reference is held. An unknown reply is not evidence
 that the unit is absent. Routine attempts request collection. Diagnostic

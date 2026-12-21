@@ -1,6 +1,7 @@
 """Authenticate the helper and drain payload streams for the lifecycle coordinator.
 
-Manager settings are rendered into systemd-run arguments before scheduling.
+Call start with an attempt, policy, reserved identity and output callback.
+Check the returned helper against the manager before granting consent.
 """
 
 from __future__ import annotations
@@ -171,7 +172,31 @@ def start(
     identity: tuple[str, str],
     on_line: cabc.Callable[[OutputLine], None],
 ) -> Running:
-    """Start the launcher in the caller's directory with literal argv."""
+    """Start one systemd-run process with the attempt's literal arguments.
+
+    Parameters
+    ----------
+    attempt : ScopeAttempt
+        Command, working directory and attempt metadata.
+    policy : ScopePolicy
+        Runtime controls and payload priority.
+    identity : tuple[str, str]
+        Unique unit name and private description token.
+    on_line : Callable[[OutputLine], None]
+        Receives each drained output line.
+
+    Returns
+    -------
+    Running
+        Process task, consent channel and output recorder.
+
+    Raises
+    ------
+    PermissionError
+        The requested process priority cannot be applied.
+    OSError
+        The launcher pipes or consent channel cannot be created.
+    """
     _priority(policy)
     running = Running(attempt.command)
     unit, token = identity
@@ -222,15 +247,36 @@ def _can_raise_priority() -> bool:
     )
 
 
-def _priority(policy: ScopePolicy) -> None:
+@dc.dataclass
+class _PriorityInputs:
+    """Supply process priority observations without changing the public API."""
+
+    current: cabc.Callable[[], int] = dc.field(
+        default_factory=lambda: lambda: os.getpriority(os.PRIO_PROCESS, 0)
+    )
+    capable: cabc.Callable[[], bool] = dc.field(
+        default_factory=lambda: _can_raise_priority
+    )
+    limit: cabc.Callable[[], int] = dc.field(default_factory=lambda: _nice_limit)
+
+
+def _nice_limit() -> int:
+    """Read the kernel soft priority limit through one private boundary."""
+    import resource
+
+    return resource.getrlimit(resource.RLIMIT_NICE)[0]
+
+
+def _priority(policy: ScopePolicy, *, _inputs: _PriorityInputs | None = None) -> None:
     """Reject an unappliable priority before submitting any scope."""
     import resource
 
     if policy.nice is not None:
-        limit = resource.getrlimit(resource.RLIMIT_NICE)[0]
+        inputs = _inputs or _PriorityInputs()
+        limit = inputs.limit()
         if limit == resource.RLIM_INFINITY:
             return
-        minimum = min(os.getpriority(os.PRIO_PROCESS, 0), 20 - limit)
-        if policy.nice < minimum and not _can_raise_priority():
+        minimum = min(inputs.current(), 20 - limit)
+        if policy.nice < minimum and not inputs.capable():
             message = "requested nice exceeds the process priority limit"
             raise PriorityDeniedError(message)

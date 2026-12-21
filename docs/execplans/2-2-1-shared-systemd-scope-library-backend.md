@@ -810,6 +810,34 @@ lines repeatedly. The new 900-line extension was unspent at approval.
   consumer acceptance to 2.2.2 and 2.2.3. Recount against the same base after
   each repair and record changes in expenditure here.
 
+### Review repairs after 1f78e37
+
+The owner resumed delivery under the 6,000-line ceiling. The five remaining
+inline requests cover module and API documentation and test grouping. The
+pre-merge review also requires direct bus error and sender tests, isolated
+controller reads and private seams for launch, receipt and environment inputs.
+Keep a single coordinator responsible for the reference across cancellation.
+Use closed actions and classify manager observations at the adapter while
+retaining the raw result in receipts.
+
+Two controller tests failed without the private cgroup root. With the new
+inputs, 344 scope tests passed including three snapshots. Scripted replies
+exercise sender, method, error and owner checks. Temporary directories cover
+delegation and present or unavailable memory samples without host reads. The
+shared script installs the same private ports for launch and recovery. Grouping
+the existing tests preserves their helpers and avoids duplicating the
+coordinator. The new action enum also replaces string comparisons at dispatch.
+
+The comparison against `5debb372` now counts 5,491 code lines, leaving 509. The
+increase of 393 lines comprises 268 production lines including docstrings and
+124 test lines. Documentation uses 358 lines and configuration uses 14.
+
+The first full run passed 4,195 tests and 26 snapshots. All 27 skips were in
+Kani suites. The rootless retention and library targets passed two and six
+cases respectively. Local review caught a misleading description of priority
+handling. The helper applies priority before requesting consent. Clarified that
+order and which peer verifies membership without changing the protocol.
+
 ## Revision note
 
 Initial draft incorporates the Wyvern survey and community review. The first

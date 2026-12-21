@@ -1,4 +1,9 @@
-"""Minimal disposable helper whose only workload is a bounded sleep."""
+"""Wait for reporter consent before running the fixture workload.
+
+The helper connects to the private Unix channel and exits with status 77 when
+the reporter denies consent or the bounded handshake expires. After release it
+prints a marker and may sleep to exercise scope retention.
+"""
 
 import socket
 import sys

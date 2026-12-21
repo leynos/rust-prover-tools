@@ -1,6 +1,9 @@
-"""Expose policy, evidence and asynchronous lifecycle entry points to callers.
+"""Run commands in temporary systemd user scopes and preserve their evidence.
 
-The lifecycle coordinates manager authority, the launcher and durable storage.
+Call ``await run_scoped(attempt, policy)`` for one explicitly selected proof.
+Use ``await recover_scope(receipt)`` to reconcile its recorded identity after
+interruption. The lifecycle coordinates manager authority, the launcher and
+durable storage. See docs/systemd-scope-backend.md for prerequisites and evidence.
 """
 
 from .decisions import Cause, Outcome, Primary, Request, Stops, Verifier

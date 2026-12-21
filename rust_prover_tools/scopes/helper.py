@@ -1,6 +1,10 @@
 """Wait inside the scope until launcher consent verifies identity and membership.
 
-Apply the selected priority and replace this process with the literal payload.
+The launcher invokes this file with ``-I -S`` and arguments ``address``,
+``nice`` and literal payload argv. It therefore imports only the standard
+library. The helper applies priority before requesting consent over the
+single-use socket. Priority or consent denial exits with status 77. Only
+consent allows the payload to replace the helper.
 """
 
 from __future__ import annotations

@@ -68,10 +68,10 @@ class Bus:
 
     async def _call(self, method: str, arg: str, path: str = _ROOT) -> typ.Any:  # ruff: ignore[any-type] - wire variant
         """Bound each exchange and accept absence only from GetUnit."""
-        from dbus_next import Message
-
         if self.lost:
             _invalid()
+        from dbus_next import Message
+
         dest, interface = self.owner, _SERVICE + ".Manager"
         if method in {"GetNameOwner", "AddMatch"}:
             dest, interface, path = _BUS, _BUS, "/org/freedesktop/DBus"
