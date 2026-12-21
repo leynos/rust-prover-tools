@@ -1,6 +1,6 @@
 # Deliver the shared systemd scope library backend (2.2.1)
 
-Status: APPROVED (owner authorized review repairs at 99c1209)
+Status: BLOCKED (approved repairs delivered, further code allowance pending)
 
 ## Purpose / big picture
 
@@ -722,6 +722,38 @@ model effective-only loss, retained ambient capability, preflight refusal and
 finite and unlimited soft limits. They exercise the real helper protocol with a
 scripted priority syscall and verify whether the payload ran. Cumulative code
 expenditure is 5,098 of 5,100 lines.
+
+### Further review boundary at 0ee26b1
+
+The
+[whole-plan assessment](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7910756583)
+confirmed the priority fix.
+[CI](https://github.com/leynos/rust-prover-tools/actions/runs/50790719749)
+passed. The local suite passed 4,186 tests with 27 skips and 26 passing
+snapshots. Both real retention cases and six library cases passed again under
+rootless Podman. CodeScene found no new issues and local CodeRabbit reported
+zero findings. Capability transfer itself was simulated in the public API
+tests. No host manager or host configuration was used.
+
+The
+[review index](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7902749643)
+records 14 resolved and five outstanding threads. The
+[pre-merge reconciliation](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7910850002)
+withdrew the replay objection and confirmed user and developer documentation
+and observability. Retain the raw result and command contracts. Keep one
+connection-bound coordinator so cancellation cannot transfer authority.
+
+The remaining requests require scripted bus sender and error cases, isolated
+controller reads, internal launch, storage and environment seams, a closed
+action type, adapter classification, test grouping and structured docstrings.
+The measured totals against `5debb372` are 5,098 code, 351 documentation and 14
+configuration lines. Two code lines cannot accommodate these repairs. Retain
+existing tests, count Python docstrings consistently and do not move costs
+between categories. Request a code-only ceiling of 5,500 lines to cover the
+added tests, internal interfaces and documentation within Python files. Keeping
+5,100 would require narrower accepted review criteria or substantial
+consolidation with a risk of losing regression coverage. Neither is assumed. No
+further public scope, dependency or fixture change is proposed.
 
 ## Revision note
 
