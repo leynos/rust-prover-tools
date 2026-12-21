@@ -615,6 +615,17 @@ The new histories compare observed calls and causes with the one-dispatch and
 first-cause rules through restart, settlement and both stop orders including a
 tie. All 322 focused scope tests and three snapshots passed.
 
+The
+[second assessment](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7901954341)
+confirmed the three runtime fixes. EP-M2 still needed a generated check of the
+production transition. The coordinator and the two-name state machine now share
+the pure `Progress` decisions for launch, acquisition, absence, active stop and
+diagnostic reset. The independent map checks the invocation token, hold and
+manager phase on each destructive request. Generated interruptions include
+reacquisition after either lost reply. The explicitly selected model and
+targeted restart and ordering cases passed together (12 tests including a lost
+launch reply).
+
 ## Revision note
 
 Initial draft incorporates the Wyvern survey and community review. The first

@@ -117,3 +117,35 @@ class Outcome:
         if self.interrupted and self.stops.cause is None:
             return Primary.INTERRUPTED
         return Primary(self.stops.cause or self.stops.request or Primary.INFRASTRUCTURE)
+
+
+@dc.dataclass(frozen=True, kw_only=True)
+class Progress:
+    """Emit lifecycle actions from receipt knowledge and one observed event."""
+
+    submitted: bool = False
+    known: bool = False
+    diagnostic: bool = False
+
+    def launch(self, *, published: bool) -> str:
+        """Permit scheduling only after successful intent publication."""
+        return "submit" if self.submitted and published else "abort"
+
+    def reconcile(self) -> str:
+        """Require a fresh hold for every potentially submitted attempt."""
+        return "acquire" if self.submitted else "clean"
+
+    def absent(self) -> str:
+        """Before the first confirmed incarnation creation may still be late."""
+        return "clean" if self.known else "wait"
+
+    @staticmethod
+    def active(*, stopping: bool, requested: bool) -> str:
+        """Only emit a first stop in a held active phase."""
+        return "stop" if stopping and not requested else "wait"
+
+    def terminal(self, *, failed: bool, published: bool) -> str:
+        """Preserve diagnostic failure until its evidence is durable."""
+        if self.diagnostic and failed:
+            return "reset" if published else "retain"
+        return "release"
