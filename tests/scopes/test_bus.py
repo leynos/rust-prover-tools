@@ -126,3 +126,24 @@ def test_owner_loss() -> None:
     with pytest.raises(ConnectionError):
         asyncio.run(connection.send("StopUnit", "unit.scope"))
     wire.call.assert_not_called()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux-only D-Bus adapter")
+def test_owner_lookup_mismatch() -> None:
+    """A changed lookup revokes authority before dispatch, even after restoration."""
+    from dbus_next import MessageType
+
+    reply = mock.Mock(
+        sender="org.freedesktop.DBus",
+        message_type=MessageType.METHOD_RETURN,
+        body=[":1.6"],
+    )
+    wire = mock.Mock(call=mock.AsyncMock(return_value=reply))
+    connection = bus.Bus(wire, owner=":1.5")
+    for owner in (":1.6", ":1.5"):
+        reply.body = [owner]
+        with pytest.raises(ConnectionError):
+            asyncio.run(connection.send("StopUnit", "unit.scope"))
+        assert connection.lost, "owner mismatch must permanently revoke the connection"
+    wire.call.assert_awaited_once()
+    assert wire.call.await_args.args[0].member == "GetNameOwner", "unexpected dispatch"

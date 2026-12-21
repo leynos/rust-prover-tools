@@ -15,6 +15,7 @@ from rust_prover_tools.scopes import (
     ScopeAttempt,
     ScopeEvidence,
     ScopePolicy,
+    launcher,
     lifecycle,
     manager,
     recover_scope,
@@ -157,13 +158,13 @@ def install(monkeypatch: pytest.MonkeyPatch, event: str) -> Script:
         _policy: ScopePolicy,
         *,
         identity: tuple[str, str],
-        on_line: cabc.Callable[[OutputLine], None],
+        output: launcher._Output,
     ) -> Script:
         """Assert the identity is already recoverable before starting."""
         evidence = storage.load(item.directory / "scope.json")
         script.identity = identity
         assert script.identity == (evidence.unit, evidence.token), "wrong token"
-        script.callback = on_line
+        script.callback = output.on_line
         script.task = asyncio.create_task(script.wait())
         return script
 
