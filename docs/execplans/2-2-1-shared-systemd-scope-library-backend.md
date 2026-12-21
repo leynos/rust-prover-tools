@@ -675,12 +675,12 @@ debug fields exclude payloads and private identifiers. The minimal container
 tree now includes the existing observability module. No dependency or host
 configuration change is needed.
 
-The repair candidate uses 5,091 of 5,100 code lines, 630 above the pre-review
-count. Configuration remains at 14 lines. Guide and design changes use 336 of
-650 documentation lines. Counts include the executable fixture, all generated
-snapshots and both sides of edits against `5debb372`. The storage tests share a
-receipt fixture to avoid duplicating its schema. Keep the three existing
-snapshots and the public callback boundary intact.
+The repair at `bbcda24` used 5,091 of 5,100 code lines, 630 above the
+pre-review count. Configuration remains at 14 lines. Guide and design changes
+use 336 of 650 documentation lines. Counts include the executable fixture, all
+generated snapshots and both sides of edits against `5debb372`. The storage
+tests share a receipt fixture to avoid duplicating its schema. Keep the three
+existing snapshots and the public callback boundary intact.
 
 The two isolated retention cases and six production library cases passed in
 5.53 and 11.35 seconds respectively on the same Rocky image. The 12 selected
@@ -688,6 +688,28 @@ history and restart checks passed. The stop tests distinguish cancellation from
 evidence loss, round-trip the new reason, retain a prior runtime cause and
 preserve a verifier failure. The capture regression now includes an error on
 close. The log test rejects private payloads, unit names, paths and tokens.
+
+The
+[follow-up assessment](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7909775535)
+identified three gaps. Four regressions failed before repair. Calling recovery
+to stop an active attempt expresses caller cancellation. Failure to establish
+consent while gathering identity or settings evidence uses the evidence reason.
+Both preserve prior requests and causes. No new public reason is needed.
+Priority preflight now recognizes effective and ambient `CAP_SYS_NICE` and
+reports `execution: PriorityDeniedError` without serializing exception
+messages. The helper still applies the setting before consent. The
+[Linux priority](https://man7.org/linux/man-pages/man2/getpriority.2.html) and
+[capabilities](https://man7.org/linux/man-pages/man7/capabilities.7.html)
+manuals explain why a limit alone is insufficient.
+
+To retain complete records within the ceiling, the three normalized JSON
+snapshots now print one top-level field per line. A parsed comparison verified
+all three records before updating the recovery expectation. Only the recovered
+interruption flag, stop request and cause changed. Code now uses 5,096 of 5,100
+lines, including fixtures and snapshots. No budget transfer was made. All 334
+focused tests passed with warnings treated as errors, including the three
+snapshots. The isolated retention and library targets passed all two and six
+cases respectively.
 
 ## Revision note
 

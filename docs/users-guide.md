@@ -1256,11 +1256,12 @@ elif evidence.stops.request is Request.CANCEL:
 
 `runtime_us` and `grace_us` are positive microseconds. Optional policy fields
 set CPU quota in percent, memory and swap in bytes, task count, I/O weight, and
-payload nice level. Omit `nice` to inherit priority. A requested priority
-increase must fit the current process limit or the launch fails before
-submission. The library refuses unsupported or rejected settings before it
-releases the waiting helper. A request never falls back to an uncontained
-invocation.
+payload nice level. Omit `nice` to inherit priority. An increase outside the
+current priority limit requires `CAP_SYS_NICE`. If preflight refuses it, the
+receipt includes `execution: PriorityDeniedError`. Omit the setting or choose
+an allowed priority. The helper must still be able to apply it before consent.
+The library refuses unsupported or rejected settings before it releases the
+waiting helper. A request never falls back to an uncontained invocation.
 
 Enable DEBUG on `rust_prover_tools.scopes` to trace launch, consent and
 cleanup. The
@@ -1300,6 +1301,11 @@ from rust_prover_tools.scopes import recover_scope
 recovered = asyncio.run(recover_scope(Path(os.environ["SCOPE_RECEIPT"])))
 print(recovered.cleaned, recovered.errors)
 ```
+
+Calling `recover_scope` on a live attempt explicitly cancels the remaining
+work. The receipt records `Request.CANCEL` unless an earlier request already
+exists. If the original reporter loses evidence before consent, it records
+`Request.EVIDENCE` when stopping the waiting helper.
 
 Recovery checks the same unit token and invocation before stopping or resetting
 a loaded unit. Unknown manager ownership leaves the receipt unresolved. Keep

@@ -251,9 +251,8 @@ def test_fault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str) -> N
     assert record.errors, "the failed operation must be recorded"
     assert record.status == 7, "preserve caller status across cleanup failures"
     assert record.cleaned, "fault left unit loaded"
-    if event in {"observer", "capture"}:
-        assert record.stops.request == Request.EVIDENCE, "missing evidence stop"
-        assert not record.interrupted, "evidence failure became cancellation"
+    assert record.stops.request == Request.EVIDENCE, "missing evidence stop"
+    assert not record.interrupted, "evidence failure became cancellation"
     assert script.calls.count("StopUnit") == 1, "wrong stop count"
     if event == "capture":
         assert "capture close: OSError" in record.errors, "lost close error"
