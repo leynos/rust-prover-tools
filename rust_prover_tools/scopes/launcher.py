@@ -1,0 +1,192 @@
+"""Launch a waiting scope helper and drain both pipes outside the scope."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import dataclasses as dc
+import datetime as dt
+import json
+import os
+import socket
+import struct
+import sys
+import tempfile
+import typing as typ
+from pathlib import Path
+from time import monotonic
+
+import cuprum
+from cuprum.sh.stdio import StdioTarget
+
+from rust_prover_tools.supervision.launch_command import LaunchCommand
+from rust_prover_tools.supervision.launch_pid import PidRecorder
+from rust_prover_tools.supervision.pipe_drain import DrainConfig, PipeDrain, command_for
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
+    from rust_prover_tools.supervision.models import OutputLine
+
+    from .models import ScopeAttempt
+    from .policy import ScopePolicy
+
+
+def _environment(command: LaunchCommand) -> bytes:
+    """Keep payload-only overrides away from the systemd-run bus connection."""
+    env = command.env
+    values = {} if env and env.replace else dict(os.environ)
+    if env:
+        for name, value in env.values.items():
+            if value is None:
+                values.pop(name, None)
+            else:
+                values[name] = value
+    return json.dumps(values).encode() + b"\n"
+
+
+def _identity(channel: socket.socket) -> int:
+    """Return the kernel-identified PID of a same-user peer."""
+    layout = struct.Struct("iII")
+    data = channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, layout.size)
+    pid, uid, _ = layout.unpack(data)
+    if pid <= 0 or uid != os.getuid():
+        raise PermissionError
+    return pid
+
+
+class Running:
+    """Own a private, single-use channel independently of launcher completion."""
+
+    def __init__(self, command: LaunchCommand) -> None:
+        """Bind before submission so a fast helper cannot miss the listener."""
+        self.task: asyncio.Task[int]
+        self.recorder = PidRecorder()
+        self._env = _environment(command)
+        self._peer: socket.socket | None = None
+        self._ready = False
+        with contextlib.ExitStack() as stack:
+            directory = stack.enter_context(tempfile.TemporaryDirectory())
+            self.address = str(Path(directory) / "consent")
+            self._listener = stack.enter_context(socket.socket(socket.AF_UNIX))
+            self._listener.bind(self.address)
+            self._listener.listen(1)
+            self._listener.settimeout(0.0)
+            self._resources = stack.pop_all()
+
+    async def peer(self) -> int:
+        """Authenticate the launcher before transferring private settings."""
+        loop = asyncio.get_running_loop()
+        channel, _ = await loop.sock_accept(self._listener)
+        if self._listener.fileno() < 0:
+            channel.close()
+            raise ConnectionError
+        self._peer = self._resources.enter_context(channel)
+        self._listener.close()
+        pid = _identity(channel)
+        if pid != self.recorder.pid:
+            raise PermissionError
+        await loop.sock_sendall(channel, self._env)
+        if await loop.sock_recv(channel, 1) != b"?":
+            raise ConnectionError
+        if channel.fileno() < 0:
+            raise ConnectionError
+        self._ready = True
+        return pid
+
+    def release(self, group: str) -> None:
+        """Immediately before consent, recheck actual unified scope membership."""
+        if self._peer is None or not self._ready:
+            raise RuntimeError
+        self._ready = False
+        pid = _identity(self._peer)
+        actual = Path(f"/proc/{pid}/cgroup").read_text(encoding="utf-8").rstrip()
+        if not group or actual != f"0::{group}":
+            raise PermissionError
+        self._peer.sendall(b"!")
+
+    def close(self) -> None:
+        """Drop all channel resources, withholding any outstanding consent."""
+        self._ready = False
+        self._resources.close()
+
+
+def _pipe(
+    stream: str, config: DrainConfig, recorder: PidRecorder
+) -> tuple[PipeDrain, StdioTarget]:
+    """Assign the writer to the spawn observer and the read end to a drain."""
+    reader, writer = os.pipe()
+    recorder.own(writer)
+    try:
+        drain = PipeDrain(reader, stream, config)
+    except BaseException:
+        os.close(reader)
+        raise
+    return drain, StdioTarget.fd(writer)
+
+
+async def _run(
+    command: LaunchCommand, recorder: PidRecorder, config: DrainConfig
+) -> int:
+    """Keep draining until EOF even if the scope leader exits first."""
+    cmd, context = command_for(command)
+    context = dc.replace(context, process_group=cuprum.ProcessGroupPolicy.INHERIT)
+    with contextlib.ExitStack() as stack:
+        stack.callback(recorder.close_parent_ends)
+        out, stdout = _pipe("stdout", config, recorder)
+        stack.callback(out.close)
+        err, stderr = _pipe("stderr", config, recorder)
+        stack.callback(err.close)
+        out.start()
+        err.start()
+        options = cuprum.RunOutputOptions(
+            capture=False, echo=False, stdout=stdout, stderr=stderr
+        )
+        with cuprum.observe(recorder):
+            result = await cmd.run(output=options, context=context)
+        recorder.close_parent_ends()
+        await asyncio.gather(out.finished.wait(), err.finished.wait())
+        for drain in (out, err):
+            if drain.failure:
+                raise drain.failure
+        return result.exit_code
+
+
+def start(
+    attempt: ScopeAttempt,
+    policy: ScopePolicy,
+    *,
+    identity: tuple[str, str],
+    on_line: cabc.Callable[[OutputLine], None],
+) -> Running:
+    """Start the launcher in the caller's directory with literal argv."""
+    running = Running(attempt.command)
+    unit, token = identity
+    argv = (
+        "systemd-run",
+        "--user",
+        "--scope",
+        "--expand-environment=no",
+        *(("--collect",) if not attempt.diagnostic else ()),
+        f"--unit={unit}",
+        f"--description={token}",
+        *(f"--property={k}={v}" for k, v in policy.properties().items()),
+        "--",
+        sys.executable,
+        "-I",
+        "-S",
+        str(Path(__file__).with_name("helper.py")),
+        running.address,
+        str(policy.nice),
+        *attempt.command.argv,
+    )
+    config = DrainConfig(
+        clock=lambda: dt.datetime.now(dt.UTC),
+        monotonic=monotonic,
+        max_line_bytes=8192,
+        on_line=lambda line: on_line(typ.cast("OutputLine", line)),
+        started=monotonic(),
+    )
+    command = LaunchCommand(argv, attempt.command.cwd)
+    running.task = asyncio.create_task(_run(command, running.recorder, config))
+    return running

@@ -1,5 +1,7 @@
 """Explicit disposable container tests. Never discover in the ordinary suite."""
 
+from __future__ import annotations
+
 import asyncio
 import os
 import sys

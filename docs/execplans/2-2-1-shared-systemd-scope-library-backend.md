@@ -474,7 +474,7 @@ host receipt and cannot qualify by simulation.
 - [x] 2026-12-21 UTC. Owner approved implementation.
 - [x] 2026-12-21 UTC. EP-M0 demonstrate reference retention.
 - [x] 2026-12-21 UTC. EP-M1 validate policy and decisions.
-- [ ] EP-M2 establish ownership and bounded settlement.
+- [x] 2026-12-21 UTC. EP-M2 establish ownership and bounded settlement.
 - [ ] EP-M3 deliver evidence, documentation, and library smoke receipts.
 
 ## Surprises & discoveries
@@ -501,6 +501,15 @@ requested documents are absent as recorded above.
 
 ## Decision log
 
+EP-M2 review confirmed that cancellation could interrupt recovery. Shield
+recovery and launch through one settlement path. Bound the synchronous
+dbus-next 0.2.3 socket hook with an asynchronous connection on the same loop.
+Retest this private hook before any dependency upgrade. The revised production
+adapter passed in the container (`/tmp/319ad2`). Collect the history model by
+default as well as explicitly. Reject ambiguous receipt flags. A generic
+timeout still cannot prove runtime expiry. Require positive journal evidence in
+EP-M3.
+
 On 21 December 2026 the owner approved Linux-only dbus-next 0.2.3 (MIT) and the
 lock update. Use lazy imports. Replace the disposable host with an isolated
 Rocky 10 rootless Podman boot for EP-M0 and EP-M3. Follow guildmaster-rpm at
@@ -517,6 +526,19 @@ observation and added explicit cancellation and contradictory-status tests. The
 owner approved these decisions on 21 December 2026.
 
 ## Outcomes & retrospective
+
+EP-M2 added the referenced manager, helper, coordinator, durable identity and
+recovery. Seventeen focused launcher, lifecycle and model checks passed. The
+model ran 100 histories of up to 40 steps. Removing token validation caused the
+foreign stop assertion to fail. The guard was restored. A separate container
+check of production code confirmed a five-second runtime, one-second grace, OOM
+kill policy, 50 percent CPU, 128 MiB memory and 20 tasks. The launcher returned
+zero, the manager reported success and cleanup completed (see `/tmp/319ad1`).
+Full fixture acceptance remains in EP-M3.
+
+EP-M1 review added typed enums for closed vocabularies. Keep the manager result
+open to preserve unknown wire values. Independent infrastructure assertions
+brought the focused total to 287 and the suite to 4107 passes.
 
 EP-M1 added checked microsecond budgets, property readback checks, stop
 ordering and independent verdicts. Both suites initially lacked the package.
