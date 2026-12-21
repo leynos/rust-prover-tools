@@ -1,0 +1,68 @@
+# Shared systemd scope backend
+
+## Purpose and scope
+
+The backend runs one caller-selected command in a temporary systemd user scope.
+It keeps the reporter outside the scope so the reporter can collect evidence
+after systemd stops the payload. This library supplies an invocation boundary.
+It does not configure repository budgets, select proof files, or change
+existing CLI routes.
+
+## Ownership and release
+
+Each attempt receives a fresh unit name and a random ownership token stored in
+a private receipt before launch. The launcher creates the scope and waits in a
+minimal helper. A persistent asynchronous user-bus connection pins the
+manager's unique owner. The reporter acquires a reference, checks the token,
+invocation identity, active state, effective policy, and helper cgroup, then
+releases the helper once.
+
+A manager owner change invalidates the connection. Stop and reset operations
+recheck identity while the reference is held. An unknown reply is not evidence
+that the unit is absent. Routine attempts request collection. Diagnostic
+attempts can retain a failed unit until evidence has been captured and reset.
+
+## Policy and result
+
+Runtime and stop grace are finite positive microsecond values. Optional CPU,
+memory, swap, task, and I/O controls require delegated controllers. Nice is
+applied to the payload helper. The library rejects unsupported settings before
+consent and does not fall back to an uncontained process.
+
+Caller status, verifier verdict, manager result, stop request, attributed
+cause, and cleanup confirmation remain separate. A pass requires verifier
+success, manager success, caller status zero, confirmed cleanup, and no stop or
+setup veto. Missing terminal evidence is an infrastructure failure. A verifier
+failure remains the primary result when capture or cleanup also fails.
+
+Journal evidence is restricted to the exact unit and attempt window and is
+bounded by bytes and time. Runtime expiry requires a positive runtime-limit
+record. Kill escalation requires a positive kill record. Silence, generic
+timeout, and job OOM counters do not establish attribution.
+
+## Receipt and recovery
+
+The private `scope.json` sidecar is versioned. It records attempt and unit
+identity, policy, boot and monotonic times, capture path, caller and manager
+results, stop evidence, and cleanup state. Publication syncs the temporary file
+before replacement and syncs the directory after replacement. If directory sync
+fails, the new receipt may already be visible but durability is unconfirmed.
+
+`recover_scope` reads the receipt and reacquires the manager reference only
+when the recorded identity matches. It never replays launch, stop, or reset
+after ownership becomes unknown. Keep unresolved receipts for operator
+inspection.
+
+## Verification boundary
+
+The deterministic model checks action histories against an independent manager
+map. Scripted tests cover cancellation, lost acknowledgements, stale identity,
+capture faults and repeated recovery. Real manager acceptance uses the
+disposable rootless Podman fixture, with its own Rocky systemd user manager,
+bus, journal and delegated controllers. `make test-scope-retention` checks the
+retention premise. `make test-scope-library` checks the production library.
+
+The fixture verifies private PID and cgroup namespaces, SELinux confinement,
+unprivileged user-manager readiness, and effective reporter limits. Missing
+delegation is a fixture failure. No production host configuration or host
+systemd manager is used.

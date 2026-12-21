@@ -160,6 +160,9 @@ def install(monkeypatch: pytest.MonkeyPatch, event: str) -> Script:
 
     connect = mock.AsyncMock(side_effect=lambda: manager.Session(script))
     monkeypatch.setattr(manager, "connect", connect)
+    monkeypatch.setattr(
+        lifecycle.journal, "collect", mock.AsyncMock(side_effect=lambda row: row)
+    )
     monkeypatch.setattr(lifecycle.launcher, "start", launch)
     monkeypatch.setattr(lifecycle, "_controls", lambda _: (set(), 1))
     return script
@@ -238,8 +241,10 @@ def test_reset_and_stale_recovery(
     storage.publish(path, dc.replace(record, cleaned=False))
     script.identity = (record.unit, "replacement")
     script.calls.clear()
+    original = path.read_bytes()
     recovered = asyncio.run(recover_scope(path))
     assert not recovered.cleaned
+    assert path.read_bytes() == original, "preserve an ambiguous recovery receipt"
     assert "StopUnit" not in script.calls
     assert "ResetFailedUnit" not in script.calls
 
@@ -270,3 +275,25 @@ def test_cancel_recovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     asyncio.run(interrupt())
     assert script.calls.count("StopUnit") == 1, "stop the matched active unit once"
     assert script.calls.count("UnrefUnit") == 1, "drop the reference on cancellation"
+
+
+def test_failed_start_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed new launch must persist its own uncertainty and setup errors.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Parent of the fresh attempt and its durable receipt.
+    monkeypatch : pytest.MonkeyPatch
+        Inject a launcher failure followed by an unavailable manager.
+    """
+    install(monkeypatch, "late")
+    monkeypatch.setattr(lifecycle.launcher, "start", mock.Mock(side_effect=OSError))
+    monkeypatch.setattr(
+        manager.Session, "acquire", mock.AsyncMock(side_effect=ConnectionError)
+    )
+    item = attempt(tmp_path)
+    result = asyncio.run(run_scoped(item, POLICY))
+    assert result.setup_failed, "a launcher exception is a setup failure"
+    assert result.errors, "preserve failure details"
+    assert storage.load(item.directory / "scope.json") == result, "lost setup evidence"

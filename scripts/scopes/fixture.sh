@@ -2,6 +2,8 @@
 # shellcheck disable=SC2016 # Quoted commands expand only inside the container.
 # Adapted from guildmaster-rpm d0751f6 and df12-ansible ae9f0b2.
 set -euo pipefail
+selection=tests/scopes/host_probe.py::test_retention
+expected=2
 
 preflight() {
     [[ $EUID != 0 && -z ${CONTAINER_HOST:-} && -z ${CONTAINER_CONNECTION:-} ]]
@@ -67,7 +69,7 @@ report() {
     '
     timeout 130 "${user[@]}" systemd-run --user --wait --pipe \
         --unit=scope-reporter.service --working-directory=/probe \
-        --setenv=SCOPE_FIXTURE=1 -p TasksMax=128 -p CPUQuota=100% -p MemoryMax=1G \
+        --setenv=SCOPE_FIXTURE=1 --setenv=SELECTION="$selection" -p TasksMax=128 -p CPUQuota=100% -p MemoryMax=1G \
         bash -ec '
             set -o pipefail
             cg=$(cut -d: -f3 /proc/self/cgroup)
@@ -79,9 +81,9 @@ report() {
             grep -qx 1073741824 "$dir/memory.max"
             grep -qx 128 "$dir/pids.max"
             /probe/.venv/bin/python -V
-            exec /probe/.venv/bin/python -m pytest -p no:cacheprovider -s -v tests/scopes/host_probe.py -k retention
+            exec /probe/.venv/bin/python -m pytest -x -p no:cacheprovider -s -v "$SELECTION"
         ' | tee "$work/results"
-    grep -Eq '^=+ 2 passed in .* =+$' "$work/results"
+    grep -Eq "^=+ $expected passed in .* =+$" "$work/results"
 }
 
 lifecycle() {
@@ -95,6 +97,7 @@ lifecycle() {
         --cpus=2 --memory=2g --pids-limit=512 --network=none --user=0 --systemd=always --cgroupns=private --pid=private "$2"
     cid=$(<"$work/cid")
     timeout 30 podman cp "$work/scopes" "$cid:/probe/tests/scopes"
+    timeout 30 podman cp "$work/rust_prover_tools" "$cid:/probe/"
     timeout 30 podman start "$cid"
     settings=$(timeout 10 podman inspect --format \
         '{{.Config.SystemdMode}} {{.HostConfig.CgroupMode}} {{.HostConfig.Privileged}} {{.HostConfig.PidMode}} {{.Config.User}} {{.ProcessLabel}}' "$cid")
@@ -112,10 +115,21 @@ main() {
     trap cleanup EXIT
     mkdir "$work/scopes" "$work/context"
     cp scripts/scopes/Containerfile pyproject.toml uv.lock "$(command -v uv)" "$work/context"
-    cp tests/scopes/*.py "$work/scopes"
+    cp tests/scopes/{__init__,barrier,waiting,retention_support,host_probe}.py "$work/scopes"
+    mkdir -p "$work/rust_prover_tools"/{supervision,scopes}
+    cp rust_prover_tools/{__init__,pure,commands,errors}.py "$work/rust_prover_tools"
+    for package in supervision scopes; do
+        cp rust_prover_tools/"$package"/*.py "$work/rust_prover_tools/$package"
+    done
     timeout 600 podman build --pull=missing --iidfile "$work/image" "$work/context"
     echo "image=$(cat "$work/image")"
     lifecycle "$work" "$(<"$work/image")"
 }
 
-if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main; fi
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    if [[ ${1:-} == library ]]; then
+        selection=tests/scopes/host_probe.py
+        expected=6
+    fi
+    main
+fi

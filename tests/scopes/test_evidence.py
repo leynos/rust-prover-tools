@@ -1,0 +1,146 @@
+"""Check attribution and bounds using captured journal-shaped lines only."""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses as dc
+import json
+
+import cuprum
+import pytest
+
+from rust_prover_tools.commands import CommandResult, CommandSpec
+from rust_prover_tools.scopes import Cause, Request, ScopeEvidence, ScopePolicy, journal
+
+RECORD = ScopeEvidence(
+    run="proof",
+    ordinal=1,
+    unit="a.scope",
+    token=__name__,
+    policy=ScopePolicy(100, 10),
+    diagnostic=False,
+    capture="output.log",
+    started_us=5,
+    boot="aa-bb",
+    inactive_us=110,
+    invocation="123",
+    manager="timeout",
+)
+RUNTIME = "a.scope: Scope reached runtime time limit. Stopping."
+KILL = "a.scope: Killing process 321 (solver) with signal SIGKILL."
+
+
+def _line(**changes: object) -> str:
+    """Emulate manager metadata distinct from the referenced scope."""
+    return json.dumps(
+        {
+            "_BOOT_ID": "aabb",
+            "__MONOTONIC_TIMESTAMP": "105",
+            "USER_UNIT": "a.scope",
+            "_SYSTEMD_INVOCATION_ID": "manager",
+            "USER_INVOCATION_ID": "123",
+            "_COMM": "systemd",
+            "MESSAGE": RUNTIME,
+        }
+        | changes
+    )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"_BOOT_ID": "old"},
+        {"USER_UNIT": "other.scope"},
+        {"USER_INVOCATION_ID": "stale"},
+        {"__MONOTONIC_TIMESTAMP": "4"},
+        {"__MONOTONIC_TIMESTAMP": "111"},
+        {"__MONOTONIC_TIMESTAMP": "bad"},
+        {"_COMM": "solver"},
+    ],
+)
+def test_unrelated(changes: dict[str, str]) -> None:
+    """Never infer a runtime stop from a different unit or attempt.
+
+    Parameters
+    ----------
+    changes : dict[str, str]
+        Metadata fields that put the event outside the window or identity.
+    """
+    result = journal.filter_lines(RECORD, [_line(**changes)])
+    assert not result.journal, "unrelated manager message was retained"
+    assert result.stops.cause is None, "foreign runtime stop attributed"
+
+
+def test_attribution() -> None:
+    """Keep a prior watchdog primary even with a later runtime and kill."""
+    earlier = dc.replace(RECORD, stops=RECORD.stops.observe(Request.WATCHDOG))
+    lines = [_line(), _line(MESSAGE=KILL)]
+    result = journal.filter_lines(earlier, lines)
+    assert result.journal == (RUNTIME, KILL), "missing relevant records"
+    assert result.stops == earlier.stops, "runtime replaced a prior stop"
+    assert result.escalated, "missing explicit kill"
+    runtime = journal.filter_lines(RECORD, lines[:1])
+    assert runtime.stops.cause is Cause.RUNTIME, "runtime evidence ignored"
+    assert not runtime.escalated, "deadline inferred a kill"
+
+
+@pytest.mark.parametrize("state", ["absent", "complete", "unreadable", "truncated"])
+def test_probe(monkeypatch: pytest.MonkeyPatch, state: str) -> None:
+    """Require a bounded command and preserve the original verdict.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Substitute a bounded journal stream.
+    state : str
+        Expected evidence quality.
+    """
+
+    def fake(spec: CommandSpec) -> CommandResult:
+        """Supply bounded and oversized streams without opening the real journal."""
+        assert "--boot=aabb" in spec.argv, "missing boot"
+        assert "--user-unit=a.scope" in spec.argv, "missing unit"
+        assert spec.timeout_seconds, "unbounded probe"
+        assert not spec.capture, "unbounded output"
+        assert spec.on_line, "missing collector"
+        if state == "unreadable":
+            raise OSError
+        if state != "absent":
+            spec.on_line(cuprum.LineEvent("stdout", 0.0, _line()))
+        if state == "truncated":
+            spec.on_line(cuprum.LineEvent("stdout", 0.1, "x" * 100_000))
+        return CommandResult(stdout="", stderr="", exit_code=0)
+
+    monkeypatch.setattr(journal, "run_command", fake)
+    result = asyncio.run(journal.collect(RECORD))
+    assert result.journal_state == state, "incorrect journal quality"
+    assert result.manager == RECORD.manager, "overwrote manager result"
+    assert not result.errors, "optional journal vetoed mandatory evidence"
+
+
+def test_truncated_message() -> None:
+    """JSON null represents a field exceeding journalctl's display limit."""
+    result = journal.filter_lines(RECORD, [_line(MESSAGE=None), _line()])
+    assert result.journal_state == "truncated", "partial journal presented as complete"
+    assert result.journal == (RUNTIME,), "valid runtime evidence was lost"
+
+
+def test_failed_exit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An incomplete query must not certify a runtime stop.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Return a failed query after delivering a matching line.
+    """
+
+    def fail(spec: CommandSpec) -> CommandResult:
+        """Stream a single matching entry before a non-zero exit."""
+        assert spec.on_line, "missing collector"
+        spec.on_line(cuprum.LineEvent("stdout", 0.0, _line()))
+        return CommandResult(stdout="", stderr="", exit_code=1)
+
+    monkeypatch.setattr(journal, "run_command", fail)
+    result = asyncio.run(journal.collect(RECORD))
+    assert result.journal_state == "unreadable", "nonzero exit ignored"
+    assert result.stops.cause is None, "failed query attributed a stop"

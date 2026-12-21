@@ -15,87 +15,21 @@ from time import monotonic
 
 from cuprum import Program, ProgramCatalogue, ProjectSettings, sh
 
+from rust_prover_tools.scopes import (
+    ScopeEvidence,
+    ScopePolicy,
+    manager,
+    recover_scope,
+    storage,
+)
+from rust_prover_tools.scopes.bus import open_wire
+
 from .barrier import release
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
     from cuprum import CommandResult
-    from dbus_next.aio import MessageBus
-
-SYSTEMD = "org.freedesktop.systemd1"
-ROOT = "/org/freedesktop/systemd1"
-BUS = "org.freedesktop.DBus"
-
-
-@dc.dataclass
-class Session:
-    """Address all unit requests to a single incarnation of the manager."""
-
-    bus: MessageBus
-    owner: str = ""
-
-    async def call(self, method: str, arg: str, path: str = ROOT) -> typ.Any:  # ruff: ignore[any-type] - wire variant
-        """Distinguish documented absence from an indeterminate lookup."""
-        from dbus_next import Message, MessageType
-
-        interface = SYSTEMD + ".Manager"
-        dest = self.owner
-        if method == "GetNameOwner":
-            interface, dest, path = BUS, BUS, "/org/freedesktop/DBus"
-        elif method == "GetAll":
-            interface = BUS + ".Properties"
-        request = Message(
-            destination=dest,
-            path=path,
-            interface=interface,
-            member=method,
-            signature="s",
-            body=[arg],
-        )
-        async with asyncio.timeout(3):
-            reply = await self.bus.call(request)
-        assert reply is not None
-        if reply.message_type == MessageType.ERROR:
-            if method == "GetUnit" and reply.error_name == SYSTEMD + ".NoSuchUnit":
-                return None
-            raise RuntimeError(reply.error_name, reply.body)
-        assert reply.sender == dest
-        return reply.body[0] if reply.body else None
-
-    async def check(self) -> None:
-        """Reject a changed well-known name even if the old peer is alive."""
-        assert await self.call("GetNameOwner", SYSTEMD) == self.owner
-
-    async def read(self, unit: str) -> dict[str, typ.Any]:
-        """GetUnit never loads an absent name."""
-        await self.check()
-        path = await self.call("GetUnit", unit)
-        assert path, unit
-        props = await self.call("GetAll", SYSTEMD + ".Unit", path)
-        scope = await self.call("GetAll", SYSTEMD + ".Scope", path)
-        keys = (
-            "Id",
-            "Description",
-            "ActiveState",
-            "SubState",
-            "ActiveEnterTimestampMonotonic",
-            "InactiveEnterTimestampMonotonic",
-        )
-        facts = {k: props[k].value for k in keys}
-        facts["InvocationID"] = bytes(props["InvocationID"].value).hex()
-        facts["ControlGroup"] = scope["ControlGroup"].value
-        facts["Result"] = scope["Result"].value
-        print(monotonic(), facts, flush=True)
-        return facts
-
-    async def unloaded(self, unit: str) -> None:
-        """Wait for actual collection on the original manager."""
-        async with asyncio.timeout(5):
-            while await self.call("GetUnit", unit):
-                await asyncio.sleep(0.1)
-        await self.check()
-        print(monotonic(), unit, "NoSuchUnit")
 
 
 async def command(executable: str, *args: str) -> CommandResult:
@@ -129,6 +63,8 @@ class Trial:
     outcome: str
     description: str = dc.field(default_factory=lambda: secrets.token_hex(16))
 
+    held: manager.Held | None = None
+
     def persist(self) -> Path:
         """Publish the intended identity before calling systemd-run."""
         receipt = self.folder / self.description
@@ -157,34 +93,41 @@ class Trial:
         )
 
     async def authorize(
-        self, session: Session, listener: socket.socket, *, hold: bool
+        self, session: manager.Session, listener: socket.socket, *, hold: bool
     ) -> str:
         """Check the socket peer against the exact live cgroup before release."""
         async with asyncio.timeout(8):
             peer, _ = await asyncio.get_running_loop().sock_accept(listener)
         with peer:
             if hold:
-                await session.call("RefUnit", self.unit)
-            facts = await session.read(self.unit)
-            assert facts["Id"] == self.unit
-            assert facts["Description"] == self.description
-            assert facts["ActiveState"] == "active"
-            group = Path(facts["ControlGroup"])
+                self.held = await session.acquire(self.unit, self.description, None)
+                assert self.held is not None, "reference must precede consent"
+                facts = await self.held.read()
+            else:
+                receipt = self.folder / "stale.json"
+                before = receipt.read_bytes()
+                stale = await recover_scope(receipt)
+                assert receipt.read_bytes() == before, "stale receipt was overwritten"
+                assert not stale.cleaned, "recovery must refuse a replacement"
+                facts = await session.wire.inspect(self.unit)
+            print("active", facts.invocation, facts.group)
+            assert facts.token == self.description, "token must identify this launch"
+            assert facts.state == "active", "helper must still be waiting"
+            group = Path(facts.group)
             reporter = membership("self")
             assert group.name == self.unit
             assert reporter.parent == group.parent
             assert reporter.suffix == ".service"
-            assert int(facts["InvocationID"], 16)
-            await session.check()
+            assert int(facts.invocation, 16), "require a nonzero invocation"
             release(
                 peer,
                 lambda pid: membership(str(pid)) == group,
                 lambda: False,
                 monotonic() + 1,
             )
-            return facts["InvocationID"]
+            return facts.invocation
 
-    async def run(self, session: Session, *, hold: bool) -> str:
+    async def run(self, session: manager.Session, *, hold: bool) -> str:
         """Reap the launcher before querying terminal properties."""
         address = self.persist()
         with socket.socket(socket.AF_UNIX) as listener:
@@ -208,34 +151,64 @@ class Trial:
         assert "released" in (task.result().stdout or "")
         assert (status == 0) == (self.outcome == "success")
         if hold:
-            await self.terminal(session, identity)
-            await session.check()
-            await session.call("UnrefUnit", self.unit)
-        await session.unloaded(self.unit)
+            await self.terminal(identity)
+            assert self.held, "hold must survive harvest"
+            await self.held.release()
+        async with asyncio.timeout(5):
+            while not await session.absent(self.unit):
+                await asyncio.sleep(0.1)
+        print(monotonic(), self.unit, "NoSuchUnit")
         return identity
 
-    async def terminal(self, session: Session, identity: str) -> None:
+    async def terminal(self, identity: str) -> None:
         """Challenge the hold after exit, including accidental name reuse."""
+        assert self.held, "reference must survive launcher exit"
         async with asyncio.timeout(5):
-            while (facts := await session.read(self.unit))["ActiveState"] not in {
-                "inactive",
-                "failed",
-            }:
+            while (facts := await self.held.read()).state not in {"inactive", "failed"}:
                 await asyncio.sleep(0.1)
-        assert facts["InvocationID"] == identity
-        assert facts["Description"] == self.description
-        assert facts["Result"] == self.outcome
-        assert (
-            0
-            < facts["ActiveEnterTimestampMonotonic"]
-            <= facts["InactiveEnterTimestampMonotonic"]
+        print(
+            monotonic(),
+            facts.invocation,
+            facts.token,
+            facts.state,
+            facts.result,
+            facts.active_us,
+            facts.inactive_us,
+        )
+        assert facts.invocation == identity, "retain the same invocation"
+        assert facts.result == self.outcome, "retain the manager result"
+        assert 0 < facts.active_us <= facts.inactive_us, "require ordered timestamps"
+        storage.publish(
+            self.folder / "stale.json",
+            ScopeEvidence(
+                run="stale",
+                ordinal=1,
+                unit=self.unit,
+                token=self.description,
+                policy=ScopePolicy(10_000_000, 1_000_000),
+                diagnostic=False,
+                capture="",
+                started_us=facts.active_us,
+                boot="",
+                invocation=identity,
+                submitted=True,
+            ),
         )
         other = Trial(self.unit, self.folder, "success")
         other.persist()
         collision = await other.launch("/usr/bin/true")
         assert collision.exit_code != 0
         assert f"Unit {self.unit} was already loaded" in (collision.stderr or "")
-        assert await session.read(self.unit) == facts
+        after = await self.held.read()
+        changed = [
+            key
+            for key, value in facts.settings.items()
+            if after.settings.get(key) != value
+        ]
+        print("changed scope properties", changed, flush=True)
+        assert dc.replace(after, settings={}) == dc.replace(facts, settings={}), (
+            "collision must leave identity and terminal evidence intact"
+        )
 
 
 def membership(pid: str) -> Path:
@@ -247,21 +220,17 @@ def membership(pid: str) -> Path:
 
 async def exercise(folder: Path, outcome: str) -> None:
     """Use one connection throughout, closing it even after a failed premise."""
-    from dbus_next.aio import MessageBus
-
     unit = f"probe-{secrets.token_hex(10)}.scope"
     async with asyncio.timeout(55):
-        bus = await MessageBus().connect()
+        wire = await open_wire()
+        session = manager.Session(wire)
         try:
-            session = Session(bus)
-            session.owner = await session.call("GetNameOwner", SYSTEMD)
-            print("manager", session.owner, "reporter", membership("self"))
-            assert session.owner.startswith(":")
+            print("manager", wire.owner, "reporter", membership("self"))
             first = await Trial(unit, folder, outcome).run(session, hold=True)
             control = await Trial(unit, folder, "success").run(session, hold=False)
             assert first != control
         finally:
-            bus.disconnect()
+            session.close()
             await command(
                 "journalctl",
                 "--user",

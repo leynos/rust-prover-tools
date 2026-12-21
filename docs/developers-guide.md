@@ -674,6 +674,39 @@ are narrower than they look:
   one of those directories with the `_support.py` suffix; a production module
   named `*_support.py` gains none of these relaxations.
 
+## Shared systemd scope backend
+
+`rust_prover_tools.scopes` owns one selected invocation. Its public values are
+`ScopeAttempt`, `ScopePolicy`, and immutable `ScopeEvidence`. `run_scoped`
+accepts an observer, a finished-observation classifier, and a cancellation
+probe. `recover_scope` reopens a receipt after reporter loss. No CLI flag or
+consumer migration is part of this backend.
+
+`scopes.lifecycle` coordinates the ports. `scopes.launcher` starts the
+transient scope with Cuprum, drains bounded output, and waits for consent in a
+small helper. The reporter authenticates that helper and checks its cgroup
+membership before release. `scopes.bus` pins the manager's unique D-Bus owner.
+`scopes.manager` grants destructive authority only while a matching reference
+and ownership token remain valid. `scopes.storage` writes synced atomic
+receipts. Keep systemd property translation inside these adapters.
+
+`scopes.journal` supplies bounded per-unit journal observations. Record runtime
+expiry only when the journal positively attributes the timeout. Claim kill
+escalation only when the journal records the kill. Silence, a generic timeout,
+and a job-level OOM counter establish neither fact. Journal failures remain
+secondary evidence and cannot erase a verifier failure.
+
+Use the explicit `make test-scope-retention` target for the isolated manager
+premise. `make test-scope-library` exercises production library calls in that
+same rootless Podman boundary. Both targets build a disposable Rocky systemd
+container. They do not use host cgroups or the host bus. The normal
+deterministic suite includes manager models and scripted faults without
+requiring a user manager.
+
+See the [scope backend design](systemd-scope-backend.md) and its
+[ownership decision](adr-0001-systemd-scope-ownership.md) for the trust
+boundary and recovery contract.
+
 ## Docstring coverage
 
 `make lint-python` depends on `build` and on `make interrogate`, which needs

@@ -1221,6 +1221,80 @@ Legacy environment variables continue to work for compatibility with existing
 automation. Explicit command-line options take precedence over environment
 configuration.
 
+## Scoped proof library
+
+The `rust_prover_tools.scopes` library runs one explicit invocation in a
+temporary Linux systemd user scope. The caller must select it directly. The
+existing Kani and Verus commands still use their current execution path.
+
+<!-- tested-example: scope-run -->
+```python
+import asyncio
+from pathlib import Path
+from uuid import uuid4
+
+from rust_prover_tools.scopes import ScopeAttempt, ScopePolicy, run_scoped
+from rust_prover_tools.supervision.launch_command import LaunchCommand
+
+Path("target").mkdir(exist_ok=True)
+attempt = ScopeAttempt(
+    run="verification-2026-12-21",
+    ordinal=1,
+    command=LaunchCommand(("/usr/bin/verus", "--version")),
+    directory=Path("target") / f"scope-{uuid4().hex}",
+)
+print(attempt.directory / "scope.json", flush=True)
+evidence = asyncio.run(
+    run_scoped(attempt, ScopePolicy(runtime_us=60_000_000, grace_us=5_000_000))
+)
+print(evidence.status, evidence.manager, evidence.outcome.primary)
+```
+
+`runtime_us` and `grace_us` are positive microseconds. Optional policy fields
+set CPU quota in percent, memory and swap in bytes, task count, I/O weight, and
+payload nice level. The library refuses unsupported or rejected settings before
+it releases the waiting helper. A request never falls back to an uncontained
+invocation.
+
+The attempt directory is private and must not already exist. Its `scope.json`
+receipt records the generated unit, ownership token, caller status, manager
+result, timing and cleanup. `output.log` contains bounded live lines. The
+observer and classifier are optional callbacks. A classifier returns
+`Verifier.PASS`, `Verifier.FAIL`, or `None`. The structured `ScopeEvidence`
+remains available when setup or settlement fails.
+
+If the reporter exits unexpectedly, first confirm that no other process is
+writing the receipt. In the launch directory, run
+`export SCOPE_RECEIPT='target/scope-EXAMPLE/scope.json'` in the shell,
+substituting the path printed before launch. Then run the recovery example from
+that shell.
+
+<!-- tested-example: scope-recover -->
+```python
+import asyncio
+import os
+from pathlib import Path
+
+from rust_prover_tools.scopes import recover_scope
+
+recovered = asyncio.run(recover_scope(Path(os.environ["SCOPE_RECEIPT"])))
+print(recovered.cleaned, recovered.errors)
+```
+
+Recovery checks the same unit token and invocation before stopping or resetting
+a loaded unit. Unknown manager ownership leaves the receipt unresolved. Keep
+the receipt when investigating an incomplete run.
+
+The backend requires Linux, systemd 254 or later, a reachable user manager and
+delegation for requested controllers. The isolated acceptance target
+`make test-scope-library` runs real library smoke cases inside the project's
+disposable rootless Podman systemd fixture. `make test-scope-retention` checks
+reference retention and safe unit reuse in the same boundary. These targets do
+not configure the host.
+
+See the [scope backend design](systemd-scope-backend.md) for the receipt and
+recovery contract.
+
 ## Quality Gates
 
 Generated projects use `make all` as the standard local quality gate. It runs
