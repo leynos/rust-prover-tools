@@ -473,11 +473,16 @@ host receipt and cannot qualify by simulation.
 - [x] 2026-12-19 UTC. Drafted and reviewed the library contract.
 - [x] 2026-12-21 UTC. Owner approved implementation.
 - [x] 2026-12-21 UTC. EP-M0 demonstrate reference retention.
-- [ ] EP-M1 validate policy and decisions.
+- [x] 2026-12-21 UTC. EP-M1 validate policy and decisions.
 - [ ] EP-M2 establish ownership and bounded settlement.
 - [ ] EP-M3 deliver evidence, documentation, and library smoke receipts.
 
 ## Surprises & discoveries
+
+The EP-M1 suite under automatic xdist parallelism timed out in the existing
+Kani degradation test on a loaded host. With four workers and unchanged
+timeouts all 4102 tests passed with 27 skips. Use the repository worker
+override for remaining gates.
 
 Early container exec could leave the root subtree without controllers. Allow
 PID 1 to settle and require effective limits on the reporter. The manager
@@ -512,6 +517,14 @@ observation and added explicit cancellation and contradictory-status tests. The
 owner approved these decisions on 21 December 2026.
 
 ## Outcomes & retrospective
+
+EP-M1 added checked microsecond budgets, property readback checks, stop
+ordering and independent verdicts. Both suites initially lacked the package.
+After implementation, 35 policy tests and 247 decision tests passed. Using
+nominal runtime broke the stop-clock property at offset and grace one.
+Accepting a zero exit with manager timeout broke the otherwise eligible pass
+row. Both mutations were reverted before the green run. Real property readback
+remains an integration obligation.
 
 EP-M0 began on 21 December 2026. The barrier test first failed to import the
 missing prototype. All eight scripted cases then passed. An isolated Python
