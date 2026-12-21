@@ -711,6 +711,18 @@ focused tests passed with warnings treated as errors, including the three
 snapshots. The isolated retention and library targets passed all two and six
 cases respectively.
 
+The
+[next assessment](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7910347112)
+confirmed the three repairs and identified capability loss during exec. A
+public-API regression observed `ConnectionError` when the scripted helper lost
+permission. The authenticated channel now carries a distinct priority denial
+before consent. The helper waits for channel closure under its existing timeout
+to avoid racing launcher exit. The tests share the library wire fixture and
+model effective-only loss, retained ambient capability, preflight refusal and
+finite and unlimited soft limits. They exercise the real helper protocol with a
+scripted priority syscall and verify whether the payload ran. Cumulative code
+expenditure is 5,098 of 5,100 lines.
+
 ## Revision note
 
 Initial draft incorporates the Wyvern survey and community review. The first

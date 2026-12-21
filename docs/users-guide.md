@@ -1257,11 +1257,12 @@ elif evidence.stops.request is Request.CANCEL:
 `runtime_us` and `grace_us` are positive microseconds. Optional policy fields
 set CPU quota in percent, memory and swap in bytes, task count, I/O weight, and
 payload nice level. Omit `nice` to inherit priority. An increase outside the
-current priority limit requires `CAP_SYS_NICE`. If preflight refuses it, the
-receipt includes `execution: PriorityDeniedError`. Omit the setting or choose
-an allowed priority. The helper must still be able to apply it before consent.
-The library refuses unsupported or rejected settings before it releases the
-waiting helper. A request never falls back to an uncontained invocation.
+current priority limit requires `CAP_SYS_NICE`. If preflight or the helper
+refuses it, the receipt includes `execution: PriorityDeniedError`. Omit the
+setting or choose an allowed priority. The helper must still be able to apply
+it before consent. The library refuses unsupported or rejected settings before
+it releases the waiting helper. A request never falls back to an uncontained
+invocation.
 
 Enable DEBUG on `rust_prover_tools.scopes` to trace launch, consent and
 cleanup. The

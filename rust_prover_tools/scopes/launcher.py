@@ -98,9 +98,10 @@ class Running:
         if pid != self.recorder.pid:
             raise PermissionError
         await loop.sock_sendall(channel, self._env)
-        if await loop.sock_recv(channel, 1) != b"?":
-            raise ConnectionError
-        if channel.fileno() < 0:
+        reply = await loop.sock_recv(channel, 1)
+        if reply == b"N":
+            raise PriorityDeniedError
+        if reply != b"?" or channel.fileno() < 0:
             raise ConnectionError
         self._ready = True
         return pid
@@ -229,10 +230,7 @@ def _priority(policy: ScopePolicy) -> None:
         limit = resource.getrlimit(resource.RLIMIT_NICE)[0]
         if limit == resource.RLIM_INFINITY:
             return
-        minimum = min(
-            os.getpriority(os.PRIO_PROCESS, 0),
-            20 - limit,
-        )
+        minimum = min(os.getpriority(os.PRIO_PROCESS, 0), 20 - limit)
         if policy.nice < minimum and not _can_raise_priority():
             message = "requested nice exceeds the process priority limit"
             raise PriorityDeniedError(message)

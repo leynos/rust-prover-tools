@@ -33,6 +33,12 @@ memory, swap, task, and I/O controls require delegated controllers. Nice is
 applied to the payload helper. The library rejects unsupported settings before
 consent and does not fall back to an uncontained process.
 
+A priority capability observed in the reporter can disappear during exec. After
+peer authentication the helper applies the requested nice value. A denial sends
+a distinct response on the private channel and waits for closure so launcher
+exit cannot hide the diagnostic. Only the ready response can lead to consent. A
+refusal records `execution: PriorityDeniedError`.
+
 Caller status, verifier verdict, manager result, stop request, attributed
 cause, and cleanup confirmation remain separate. A pass requires verifier
 success, manager success, caller status zero, confirmed cleanup, and no stop or
