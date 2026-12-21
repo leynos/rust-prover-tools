@@ -1,6 +1,6 @@
 # Deliver the shared systemd scope library backend (2.2.1)
 
-Status: DRAFT
+Status: BLOCKED (approved 21 December 2026, pending EP-M0 prerequisites)
 
 ## Purpose / big picture
 
@@ -473,7 +473,7 @@ host receipt and cannot qualify by simulation.
 
 - [x] 2026-12-19 UTC. Confirmed branch, upstream task state, and design seams.
 - [x] 2026-12-19 UTC. Drafted and reviewed the library contract.
-- [ ] Obtain explicit implementation approval.
+- [x] 2026-12-21 UTC. Owner approved implementation.
 - [ ] EP-M0 demonstrate reference retention.
 - [ ] EP-M1 validate policy and decisions.
 - [ ] EP-M2 establish ownership and bounded settlement.
@@ -494,13 +494,19 @@ requested documents are absent as recorded above.
 On 19 December 2026 the lifecycle review identified a stale manager and an
 unverified helper as separate risks. Require both owner continuity and
 membership checks. The verification review separated classification from line
-observation and added explicit cancellation and contradictory-status tests.
-These decisions remain proposals until approval.
+observation and added explicit cancellation and contradictory-status tests. The
+owner approved these decisions on 21 December 2026.
 
 ## Outcomes & retrospective
 
-Planning only. No library, proof, host, or release outcome is claimed. Record
-actual evidence and deviations here after each approved milestone.
+EP-M0 began on 21 December 2026. The barrier test first failed to import the
+missing prototype. All eight scripted cases then passed. An isolated Python
+3.14 client using dbus-next 0.2.3 (MIT) observed both reference methods on
+systemd 257. This does not demonstrate retention. Await owner agreement on the
+Linux dependency and lock change and designation of a disposable host for the
+two retention cases. A different client requires renewed review. No host
+qualification or library outcome is claimed. Record actual evidence and
+deviations here after each approved milestone.
 
 ## Revision note
 
