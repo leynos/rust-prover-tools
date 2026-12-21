@@ -8,6 +8,7 @@ license = { text = "ISC" }
 dependencies = [
     "cuprum==0.2.0b2",
     "cyclopts",
+    "dbus-next==0.2.3; sys_platform == 'linux'",
 ]
 
 [project.scripts]

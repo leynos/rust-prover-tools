@@ -53,8 +53,10 @@ def test_release(tmp_path: Path, event: str, monkeypatch: pytest.MonkeyPatch) ->
                 lambda: event == "cancel",
                 monotonic() + (-1 if event == "expired" else 5),
             )
-        reporter.close()
+        else:
+            reporter.close()
         if await_consent(helper, monotonic() + 5):
             marker.touch()
         assert marker.exists() == (event == "allow")
-        assert not await_consent(helper, monotonic() + 5)
+        helper.settimeout(1)
+        assert helper.recv(1) == b"", "release channel must close after consent"

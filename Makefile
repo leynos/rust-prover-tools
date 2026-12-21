@@ -68,6 +68,11 @@ prepare: ## Install the locked development environment, offline first
 
 .DEFAULT_GOAL := all
 
+.PHONY: test-scope-retention
+test-scope-retention: ## Exercise reference retention in disposable rootless systemd
+	bash scripts/scopes/test-fixture.sh
+	bash scripts/scopes/fixture.sh
+
 test-workflow-contracts: ## Check the CV-005 CodeScene workflow contracts
 	$(CV005_CONTRACTS) check --repository .
 
