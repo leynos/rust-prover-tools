@@ -1,6 +1,6 @@
 # Deliver the shared systemd scope library backend (2.2.1)
 
-Status: APPROVED (implemented, delivery review pending)
+Status: BLOCKED (approved implementation, review decision pending)
 
 ## Purpose / big picture
 
@@ -625,6 +625,40 @@ manager phase on each destructive request. Generated interruptions include
 reacquisition after either lost reply. The explicitly selected model and
 targeted restart and ordering cases passed together (12 tests including a lost
 launch reply).
+
+### Formal review decision required
+
+The
+[whole-plan assessment](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7902395346)
+cleared the four assessment findings at `686f209`. The full local suite passed
+4,171 tests with 27 skips. All 26 snapshots passed. The six isolated manager
+cases passed again.
+[Hosted CI](https://github.com/leynos/rust-prover-tools/actions/runs/50732894610)
+and the committed CodeScene comparison passed.
+
+The
+[formal review](https://github.com/leynos/rust-prover-tools/pull/319#pullrequestreview-6435311594)
+requested changes. At that head the diff from `5debb372` counts 4,461 code
+lines including the executable fixture and generated snapshots, 14
+configuration lines and 253 documentation lines outside this plan. The
+[pre-merge checks](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7858560224)
+request a coordinator split, explicit dependencies, manager-owned property
+translation, event logging and documentation. These changes and their fault
+tests exceed the remaining 39 lines as scoped. The
+[capture close failure](https://github.com/leynos/rust-prover-tools/pull/319#discussion_r4997260887)
+reproduced with a second flush error. A local prototype passed 11 lifecycle
+tests. It remains outside the published candidate pending review repairs.
+
+The
+[stop evidence finding](https://github.com/leynos/rust-prover-tools/pull/319#discussion_r4997335784)
+requires a decision on the exported request and cause vocabulary. A distinct
+evidence reason would let readers distinguish an infrastructure stop from
+caller cancellation. Keeping the current enums would require readers to
+interpret receipt diagnostics. Prefer the explicit reason, internal dependency
+ports and a 5,100-line code ceiling for review repairs. The alternative keeps
+the current ceiling and requires agreement on narrower repairs. No increase or
+public change has been applied. Retain all other boundaries. Resume only after
+the owner decision, then validate, reassess and reconcile all threads.
 
 ## Revision note
 
