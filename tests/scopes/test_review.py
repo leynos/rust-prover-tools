@@ -83,8 +83,32 @@ def test_nice_preflight(
     monkeypatch.setattr(resource, "getrlimit", lambda _: (limit, limit))
     monkeypatch.setattr(lifecycle.launcher.os, "getpriority", lambda *_: 0)
     policy = dc.replace(POLICY, nice=-1)
+    monkeypatch.setattr(
+        lifecycle.launcher.Path, "read_text", lambda *_a, **_kw: "CapEff: 0"
+    )
     if allowed:
         lifecycle.launcher._priority(policy)
     else:
         with pytest.raises(PermissionError, match="priority limit"):
             lifecycle.launcher._priority(policy)
+        monkeypatch.setattr(
+            lifecycle.launcher.Path, "read_text", lambda *_a, **_kw: "CapAmb: 00800000"
+        )
+        lifecycle.launcher._priority(policy)
+
+
+def test_priority_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Distinguish a refused priority from a generic launch failure."""
+    import resource
+
+    monkeypatch.setattr(
+        lifecycle.manager, "connect", mock.AsyncMock(return_value=mock.Mock())
+    )
+    monkeypatch.setattr(resource, "getrlimit", lambda _: (0, 0))
+    monkeypatch.setattr(lifecycle.launcher.os, "getpriority", lambda *_: 0)
+    monkeypatch.setattr(lifecycle.launcher, "_can_raise_priority", lambda: False)
+    result = asyncio.run(run_scoped(attempt(tmp_path), dc.replace(POLICY, nice=-1)))
+    assert not result.submitted, "priority failure scheduled a launch"
+    assert "execution: PriorityDeniedError" in result.errors, (
+        "missing priority diagnostic"
+    )

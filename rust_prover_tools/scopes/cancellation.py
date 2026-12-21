@@ -22,6 +22,7 @@ if typ.TYPE_CHECKING:
 class _Cancellation(_Receipt):
     """Keep local intent independent of manager attribution and caller status."""
 
+    released: bool = dc.field(default=False, init=False)
     cancellation: Cancellation | None = None
     cancelled: bool = dc.field(default=False, init=False)
 
@@ -52,3 +53,10 @@ class _Cancellation(_Receipt):
                 interrupted=reason == Request.CANCEL,
             )
         return bool(request or self.record.errors)
+
+    def request_cleanup(self) -> bool:
+        """Stop an active workload after lost consent or cancellation."""
+        if self.released or self.record.stops.request:
+            return self.poll_cancellation()
+        reason = Request.CANCEL if self.capture is None else Request.EVIDENCE
+        return self.record_request(request=reason)

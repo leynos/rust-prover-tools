@@ -2,138 +2,96 @@
 # name: test_lose_the_reporter_after_the_helper_is_authorized
   '''
   {
-    "active_us": 200,
-    "boot": "<boot>",
-    "capture": "<capture>",
-    "cleaned": true,
-    "diagnostic": false,
-    "errors": [],
-    "escalated": false,
-    "inactive_us": 300,
-    "interrupted": false,
-    "invocation": "inv",
-    "journal": [
-      "owned"
-    ],
-    "journal_state": "complete",
-    "manager": "success",
-    "ordinal": 1,
-    "policy": {
-      "cpu_percent": null,
-      "grace_us": 100000,
-      "io_weight": null,
-      "memory_bytes": null,
-      "nice": null,
-      "runtime_us": 1000000,
-      "swap_bytes": null,
-      "tasks": null
-    },
-    "run": "kani",
-    "setup_failed": false,
-    "started_us": 100,
-    "status": null,
-    "stops": {
-      "cause": null,
-      "request": null
-    },
-    "submitted": true,
-    "token": "<token>",
-    "unit": "<unit>",
-    "unit_memory_bytes": 4096,
-    "verifier": null,
-    "version": 1
+  "active_us": 200,
+  "boot": "<boot>",
+  "capture": "<capture>",
+  "cleaned": true,
+  "diagnostic": false,
+  "errors": [],
+  "escalated": false,
+  "inactive_us": 300,
+  "interrupted": true,
+  "invocation": "inv",
+  "journal": ["owned"],
+  "journal_state": "complete",
+  "manager": "success",
+  "ordinal": 1,
+  "policy": {"cpu_percent": null, "grace_us": 100000, "io_weight": null, "memory_bytes": null, "nice": null, "runtime_us": 1000000, "swap_bytes": null, "tasks": null},
+  "run": "kani",
+  "setup_failed": false,
+  "started_us": 100,
+  "status": null,
+  "stops": {"cause": "cancel", "request": "cancel"},
+  "submitted": true,
+  "token": "<token>",
+  "unit": "<unit>",
+  "unit_memory_bytes": 4096,
+  "verifier": null,
+  "version": 1
   }
   '''
 # ---
 # name: test_reconcile_independent_evidence[kani-missing-0-infrastructure]
   '''
   {
-    "active_us": 200,
-    "boot": "<boot>",
-    "capture": "<capture>",
-    "cleaned": true,
-    "diagnostic": false,
-    "errors": [],
-    "escalated": false,
-    "inactive_us": 300,
-    "interrupted": false,
-    "invocation": "inv",
-    "journal": [
-      "owned"
-    ],
-    "journal_state": "complete",
-    "manager": null,
-    "ordinal": 1,
-    "policy": {
-      "cpu_percent": null,
-      "grace_us": 100000,
-      "io_weight": null,
-      "memory_bytes": null,
-      "nice": null,
-      "runtime_us": 1000000,
-      "swap_bytes": null,
-      "tasks": null
-    },
-    "run": "kani",
-    "setup_failed": false,
-    "started_us": 100,
-    "status": 0,
-    "stops": {
-      "cause": null,
-      "request": null
-    },
-    "submitted": true,
-    "token": "<token>",
-    "unit": "<unit>",
-    "unit_memory_bytes": 4096,
-    "verifier": "pass",
-    "version": 1
+  "active_us": 200,
+  "boot": "<boot>",
+  "capture": "<capture>",
+  "cleaned": true,
+  "diagnostic": false,
+  "errors": [],
+  "escalated": false,
+  "inactive_us": 300,
+  "interrupted": false,
+  "invocation": "inv",
+  "journal": ["owned"],
+  "journal_state": "complete",
+  "manager": null,
+  "ordinal": 1,
+  "policy": {"cpu_percent": null, "grace_us": 100000, "io_weight": null, "memory_bytes": null, "nice": null, "runtime_us": 1000000, "swap_bytes": null, "tasks": null},
+  "run": "kani",
+  "setup_failed": false,
+  "started_us": 100,
+  "status": 0,
+  "stops": {"cause": null, "request": null},
+  "submitted": true,
+  "token": "<token>",
+  "unit": "<unit>",
+  "unit_memory_bytes": 4096,
+  "verifier": "pass",
+  "version": 1
   }
   '''
 # ---
 # name: test_reconcile_independent_evidence[kani-success-0-pass]
   '''
   {
-    "active_us": 200,
-    "boot": "<boot>",
-    "capture": "<capture>",
-    "cleaned": true,
-    "diagnostic": false,
-    "errors": [],
-    "escalated": false,
-    "inactive_us": 300,
-    "interrupted": false,
-    "invocation": "inv",
-    "journal": [
-      "owned"
-    ],
-    "journal_state": "complete",
-    "manager": "success",
-    "ordinal": 1,
-    "policy": {
-      "cpu_percent": null,
-      "grace_us": 100000,
-      "io_weight": null,
-      "memory_bytes": null,
-      "nice": null,
-      "runtime_us": 1000000,
-      "swap_bytes": null,
-      "tasks": null
-    },
-    "run": "kani",
-    "setup_failed": false,
-    "started_us": 100,
-    "status": 0,
-    "stops": {
-      "cause": null,
-      "request": null
-    },
-    "submitted": true,
-    "token": "<token>",
-    "unit": "<unit>",
-    "unit_memory_bytes": 4096,
-    "verifier": "pass",
-    "version": 1
+  "active_us": 200,
+  "boot": "<boot>",
+  "capture": "<capture>",
+  "cleaned": true,
+  "diagnostic": false,
+  "errors": [],
+  "escalated": false,
+  "inactive_us": 300,
+  "interrupted": false,
+  "invocation": "inv",
+  "journal": ["owned"],
+  "journal_state": "complete",
+  "manager": "success",
+  "ordinal": 1,
+  "policy": {"cpu_percent": null, "grace_us": 100000, "io_weight": null, "memory_bytes": null, "nice": null, "runtime_us": 1000000, "swap_bytes": null, "tasks": null},
+  "run": "kani",
+  "setup_failed": false,
+  "started_us": 100,
+  "status": 0,
+  "stops": {"cause": null, "request": null},
+  "submitted": true,
+  "token": "<token>",
+  "unit": "<unit>",
+  "unit_memory_bytes": 4096,
+  "verifier": "pass",
+  "version": 1
   }
   '''
 # ---

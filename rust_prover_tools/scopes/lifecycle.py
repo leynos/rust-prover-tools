@@ -57,7 +57,6 @@ class _Run(_Cancellation):
     bus: manager.Manager | None = None
     held: manager.Held | None = None
     running: launcher.Running | None = None
-    released: bool = False
     sampled: bool = False
     ports: _Ports = dc.field(default_factory=_Ports)
 
@@ -193,10 +192,6 @@ class _Run(_Cancellation):
         live = await self.ports.collect(dc.replace(before, inactive_us=cutoff))
         stops = live.stops.observe(self.record.stops.request)
         self.record = dc.replace(self.record, stops=stops)
-
-    def request_cleanup(self) -> bool:
-        """Stop an active workload after lost consent or cancellation."""
-        return not self.released or self.poll_cancellation()
 
     async def _settle_unit(self, held: manager.Held) -> manager.Snapshot:
         """Wait for descendants, stopping only on a failed or interrupted path."""

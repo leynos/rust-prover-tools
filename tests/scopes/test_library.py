@@ -15,6 +15,7 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from rust_prover_tools.scopes import (
+    Request,
     ScopeAttempt,
     ScopeEvidence,
     Verifier,
@@ -289,7 +290,9 @@ def normalized(record: ScopeEvidence) -> str:
     assert record.boot, "record boot"
     for field in ("unit", "token", "capture", "boot"):
         data[field] = f"<{field}>"
-    return json.dumps(data, sort_keys=True, indent=2)
+    # Keep one field per line so changes to nested values remain local.
+    fields = (json.dumps({k: data[k]}, sort_keys=True)[1:-1] for k in sorted(data))
+    return "{\n" + ",\n".join(fields) + "\n}"
 
 
 def reopen(path: Path, record: ScopeEvidence) -> None:
@@ -378,6 +381,7 @@ def restart(wire: Wire, result: ScopeEvidence, snapshot: SnapshotAssertion) -> N
     wire.state = "active"
     storage.publish(wire.path, wire.live)
     recovered = asyncio.run(recover_scope(wire.path))
+    assert recovered.stops.request == Request.CANCEL, "recovery cancels live work"
     assert recovered.cleaned, "confirm cleanup"
     assert wire.calls.count("StopUnit") == 1, "stop once"
     assert normalized(recovered) == snapshot, "preserve recovery"

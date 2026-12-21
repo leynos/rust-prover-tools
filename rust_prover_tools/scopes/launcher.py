@@ -204,6 +204,23 @@ def start(
     return running
 
 
+class PriorityDeniedError(PermissionError):
+    """Report a refused nice setting without serializing exception text."""
+
+
+def _can_raise_priority() -> bool:
+    """Allow a capable launcher to proceed to the helper's kernel check."""
+    status = Path("/proc/thread-self/status").read_text(
+        encoding="ascii", errors="replace"
+    )
+    # CAP_SYS_NICE is bit 23 in the Linux capability ABI.
+    return any(
+        int(row.split()[1], 16) & (1 << 23)
+        for row in status.splitlines()
+        if row.startswith(("CapEff:", "CapAmb:"))
+    )
+
+
 def _priority(policy: ScopePolicy) -> None:
     """Reject an unappliable priority before submitting any scope."""
     import resource
@@ -216,6 +233,6 @@ def _priority(policy: ScopePolicy) -> None:
             os.getpriority(os.PRIO_PROCESS, 0),
             20 - limit,
         )
-        if policy.nice < minimum:
+        if policy.nice < minimum and not _can_raise_priority():
             message = "requested nice exceeds the process priority limit"
-            raise PermissionError(message)
+            raise PriorityDeniedError(message)
