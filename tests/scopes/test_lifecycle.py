@@ -296,6 +296,8 @@ def test_failed_start_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     item = attempt(tmp_path)
     result = asyncio.run(run_scoped(item, POLICY))
     assert result.setup_failed, "a launcher exception is a setup failure"
+    assert result.cleaned, "confirmed non-submission requires no manager settlement"
+    assert not result.submitted, "no task was scheduled"
     assert result.errors, "preserve failure details"
     assert storage.load(item.directory / "scope.json") == result, "lost setup evidence"
 

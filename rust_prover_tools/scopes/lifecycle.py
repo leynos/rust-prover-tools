@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses as dc
-import secrets
 import time
 import typing as typ
 from pathlib import Path
@@ -13,48 +12,19 @@ from pathlib import Path
 from . import journal, launcher, manager, storage
 from .decisions import Request
 from .manager import controls as _controls
-from .models import ScopeEvidence
+from .models import Callbacks, ScopeEvidence
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
     from rust_prover_tools.supervision.models import OutputLine
 
-    from .decisions import Verifier
-    from .models import Observer, ScopeAttempt
+    from .models import Cancellation, Classifier, Observer, ScopeAttempt
     from .policy import ScopePolicy
 
 
-type Classifier = cabc.Callable[[object, ScopeEvidence], Verifier | None]
-type Cancellation = cabc.Callable[[], bool | Request]
 _TERMINAL = {"inactive", "failed"}
 _POLL = 0.05
-
-
-def _boot() -> str:
-    """Bind the time window to the local boot."""
-    return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
-
-
-def _prepare(item: ScopeAttempt, policy: ScopePolicy) -> ScopeEvidence:
-    """Reserve a private destination and durable identity before any submission."""
-    item.directory.mkdir(mode=0o700)
-    storage.sync_directory(item.directory.parent)
-    capture = item.directory.absolute() / "output.log"
-    capture.touch(mode=0o600, exist_ok=False)
-    record = ScopeEvidence(
-        run=item.run,
-        ordinal=item.ordinal,
-        unit=f"proof-{secrets.token_hex(16)}.scope",
-        token=secrets.token_hex(24),
-        policy=policy,
-        diagnostic=item.diagnostic,
-        capture=str(capture),
-        started_us=time.monotonic_ns() // 1000,
-        boot=_boot(),
-    )
-    storage.publish(item.directory / "scope.json", record)
-    return record
 
 
 @dc.dataclass
@@ -72,6 +42,7 @@ class _Run:
     capture: typ.TextIO | None = None
     cancelled: bool = False
     released: bool = False
+    sampled: bool = False
 
     def error(self, stage: str, exc: BaseException) -> None:
         """Do not serialize exceptions that could include payload or environment."""
@@ -172,6 +143,16 @@ class _Run:
             running.release(facts.group)
             self.released = True
 
+    def _launch(self, item: ScopeAttempt) -> launcher.Running:
+        """Only a synchronous exception guarantees no task was scheduled."""
+        r = self.record
+        identity = (r.unit, r.token)
+        try:
+            return launcher.start(item, r.policy, identity=identity, on_line=self.line)
+        except Exception:
+            self.record = dc.replace(r, submitted=False)
+            raise
+
     async def execute(self, item: ScopeAttempt) -> None:
         """Bound setup and monitoring independently of the final cleanup allowance."""
         if self.stopping():
@@ -184,37 +165,67 @@ class _Run:
             if not self.save():
                 self.record = dc.replace(self.record, submitted=False)
                 return
-            r = self.record
-            self.running = launcher.start(
-                item, r.policy, identity=(r.unit, r.token), on_line=self.line
-            )
+            self.running = self._launch(item)
             await self.consent(self.running)
         if self.released and self.held:
             await self.monitor(self.running, self.held)
 
+    def _runtime(self) -> float:
+        """Return the monitoring allowance in event-loop seconds."""
+        return self.record.policy.runtime_us / 1e6 + self._grace() + 3
+
+    def _grace(self) -> float:
+        """Use the same stop allowance for monitoring and settlement."""
+        return self.record.policy.grace_us / 1e6
+
     async def monitor(self, running: launcher.Running, held: manager.Held) -> None:
         """Reserve settlement time for cleanup, including redirected descendants."""
-        policy = self.record.policy
-        async with asyncio.timeout((policy.runtime_us + policy.grace_us) / 1e6 + 3):
-            while not self.stopping():
-                if running.task.done():
-                    running.task.result()
-                    if (await held.read()).state in _TERMINAL:
-                        return
+        async with asyncio.timeout(self._runtime()):
+            while not await self._finished(running, held):
                 await asyncio.sleep(_POLL)
+
+    async def _finished(self, running: launcher.Running, held: manager.Held) -> bool:
+        """Observe one turn, giving earlier attributable events precedence."""
+        before = self.record
+        stopping = self.stopping()
+        if self.record.stops.request == Request.WATCHDOG:
+            await self._sample(before)
+        if stopping:
+            return True
+        state = (await held.read()).state
+        if state == "deactivating" and not self.sampled:
+            self.sampled = True
+            await self._sample(before)
+        if not running.task.done():
+            return False
+        running.task.result()
+        return state in _TERMINAL
+
+    async def _sample(self, before: ScopeEvidence) -> None:
+        """Bound live attribution to this turn without inventing terminal times."""
+        cutoff = time.monotonic_ns() // 1000
+        live = await journal.collect(dc.replace(before, inactive_us=cutoff))
+        stops = live.stops.observe(self.record.stops.request)
+        self.record = dc.replace(self.record, stops=stops)
 
     def should_stop(self) -> bool:
         """Stop an active workload after lost consent or cancellation."""
         return not self.released or self.stopping()
 
-    async def harvest(self, held: manager.Held) -> None:
+    async def _terminal(self, held: manager.Held) -> manager.Snapshot:
         """Wait for descendants, stopping only on a failed or interrupted path."""
         requested = False
         while (facts := await held.read()).state not in _TERMINAL:
             if not requested and self.should_stop():
                 requested = True
-                await held.stop()
+                if storage.reserve(self.path, "stop.requested"):
+                    await held.stop()
             await asyncio.sleep(_POLL)
+        return facts
+
+    async def harvest(self, held: manager.Held) -> None:
+        """Persist the terminal observation before a possible failed-state reset."""
+        facts = await self._terminal(held)
         self.record = dc.replace(
             self.record,
             invocation=facts.invocation,
@@ -225,7 +236,10 @@ class _Run:
         )
         self.record = await journal.collect(self.record)
         diagnostic_failure = self.record.diagnostic and facts.state == "failed"
-        if self.save() and diagnostic_failure:
+        published = self.save()
+        if not published or not diagnostic_failure:
+            return
+        if storage.reserve(self.path, "reset.requested"):
             await held.reset()
 
     async def reconcile(self) -> None:
@@ -246,9 +260,7 @@ class _Run:
             self.running.close()
         if self.cancelled:
             self.stopping()
-        deadline = (
-            asyncio.get_running_loop().time() + 10 + self.record.policy.grace_us / 1e6
-        )
+        deadline = asyncio.get_running_loop().time() + 10 + self._grace()
         try:
             async with asyncio.timeout_at(deadline - 3):
                 await self.reconcile()
@@ -321,14 +333,6 @@ async def _drive(run: _Run, item: ScopeAttempt) -> ScopeEvidence:
     return await run.finish()
 
 
-class Callbacks(typ.TypedDict, total=False):
-    """Optional keyword-only ports for a single invocation."""
-
-    observer: Observer | None
-    classify: Classifier | None
-    cancellation: Cancellation | None
-
-
 async def run_scoped(
     attempt: ScopeAttempt, policy: ScopePolicy, **callbacks: typ.Unpack[Callbacks]
 ) -> ScopeEvidence:
@@ -336,7 +340,7 @@ async def run_scoped(
     if callbacks.keys() - Callbacks.__annotations__.keys():
         message = "unknown scope callback"
         raise TypeError(message)
-    record = _prepare(attempt, policy)
+    record = storage.prepare(attempt, policy)
     run = _Run(
         attempt.directory / "scope.json",
         record,

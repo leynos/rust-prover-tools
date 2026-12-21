@@ -9,12 +9,13 @@ from types import MappingProxyType
 from .decisions import Outcome, Stops
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
     from pathlib import Path
 
     from rust_prover_tools.supervision.launch_command import LaunchCommand
     from rust_prover_tools.supervision.models import OutputLine
 
-    from .decisions import Verifier
+    from .decisions import Request, Verifier
     from .policy import ScopePolicy
 
 
@@ -98,3 +99,15 @@ class ScopeEvidence:
             setup_failed=self.setup_failed,
             evidence_failed=bool(self.errors),
         )
+
+
+type Classifier = cabc.Callable[[object, ScopeEvidence], Verifier | None]
+type Cancellation = cabc.Callable[[], bool | Request]
+
+
+class Callbacks(typ.TypedDict, total=False):
+    """Optional keyword-only ports for a single invocation."""
+
+    observer: Observer | None
+    classify: Classifier | None
+    cancellation: Cancellation | None

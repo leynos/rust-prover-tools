@@ -604,6 +604,17 @@ optional callback keywords in a typed dictionary. The existing named calls
 remain valid. All 349 focused policy and scope checks and six container cases
 passed after the change.
 
+The
+[first assessment](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7901369943)
+identified four coordinator gaps. Six regression cases failed at 22e8784.
+Recovery now respects exclusive, directory-synced stop and reset reservations
+across a crash at dispatch. A synchronous failure before task creation clears
+submission intent. Once scheduled, an ambiguous launch still reconciles. Live
+attribution samples a deactivating unit and the watchdog turn before dispatch.
+The new histories compare observed calls and causes with the one-dispatch and
+first-cause rules through restart, settlement and both stop orders including a
+tie. All 322 focused scope tests and three snapshots passed.
+
 ## Revision note
 
 Initial draft incorporates the Wyvern survey and community review. The first
