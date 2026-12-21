@@ -10,7 +10,7 @@ import time
 import typing as typ
 from pathlib import Path
 
-from . import launcher, manager, storage
+from . import journal, launcher, manager, storage
 from .decisions import Request
 from .models import ScopeEvidence
 
@@ -216,6 +216,7 @@ class _Run:
             inactive_us=facts.inactive_us,
             stops=self.record.stops.observe(oom=facts.result == "oom-kill"),
         )
+        self.record = await journal.collect(self.record)
         diagnostic_failure = self.record.diagnostic and facts.state == "failed"
         if self.save() and diagnostic_failure:
             await held.reset()
@@ -288,7 +289,9 @@ class _Run:
                 self.error("classification", exc)
         if self.cancelled:
             self.stopping()
-        self.save()
+        # A stale recovery has no authority to replace the original generation.
+        if any((self.capture is not None, self.record.cleaned, self.held)):
+            self.save()
         return self.record
 
 
@@ -335,7 +338,8 @@ async def _shield(
         while not task.done():
             with contextlib.suppress(asyncio.CancelledError):
                 await asyncio.shield(task)
-        if not run.record.interrupted:
+        may_publish = run.capture is not None or run.record.cleaned
+        if may_publish and not run.record.interrupted:
             run.record = dc.replace(run.record, interrupted=True)
             run.save()
         raise

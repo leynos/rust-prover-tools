@@ -17,9 +17,10 @@ directories are omitted.
 ├── typos.local.toml          Narrow repository-specific spelling exceptions
 ├── docs/                     Hand-written reference, design, and plan documents
 │   └── execplans/            Living execution plans, one per work stream
-├── rust_prover_tools/        The package: prover tooling, CLI, and supervision
+├── rust_prover_tools/        The package: prover tooling, CLI, supervision, scopes
 ├── scripts/                  Vendored shared-actions tooling
 └── tests/                    Behavioural tests, fixtures, and BDD features
+    └── scopes/               Scripted scope model and explicit container probes
 ```
 
 ## Top-level files

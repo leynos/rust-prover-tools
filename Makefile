@@ -68,7 +68,11 @@ prepare: ## Install the locked development environment, offline first
 
 .DEFAULT_GOAL := all
 
-.PHONY: test-scope-retention
+.PHONY: test-scope-library test-scope-retention
+test-scope-library: ## Exercise the production scope backend in disposable systemd
+	bash scripts/scopes/test-fixture.sh
+	bash scripts/scopes/fixture.sh library
+
 test-scope-retention: ## Exercise reference retention in disposable rootless systemd
 	bash scripts/scopes/test-fixture.sh
 	bash scripts/scopes/fixture.sh

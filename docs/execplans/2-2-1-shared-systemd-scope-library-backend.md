@@ -1,6 +1,6 @@
 # Deliver the shared systemd scope library backend (2.2.1)
 
-Status: APPROVED (EP-M0 in progress)
+Status: APPROVED (implemented, delivery review pending)
 
 ## Purpose / big picture
 
@@ -13,10 +13,10 @@ including the feasibility probe.
 
 ## Constraints
 
-Only this plan changes now. Leave the roadmap open. The deliverable after
-approval is one explicitly selected library backend. Preserve the default
-process-group route, installation, selection, and existing wire formats. Never
-fall back to an uncontained proof. Install no library signal handlers.
+The approved deliverable is one explicitly selected library backend. Preserve
+the default process-group route, installation, selection, and existing wire
+formats. Never fall back to an uncontained proof. Install no library signal
+handlers.
 
 Exclude command flags, actual harness and batch wiring, and changes to their
 accounting (2.2.2). Reserve the strict Linux command lane, destructive resource
@@ -293,7 +293,7 @@ job OOM counter or silence.
 
 ```bash
 python3 scripts/uv_gate.py run -- pytest -q tests/scopes/test_evidence.py tests/scopes/test_library.py
-python3 scripts/uv_gate.py run -- pytest -q tests/test_supervision_runner_publication.py
+python3 scripts/uv_gate.py run -- pytest -q rust_prover_tools/unittests/test_supervision_runner_publication.py
 python3 scripts/uv_gate.py run -- pytest -q rust_prover_tools/unittests/test_verus_verify.py
 ```
 
@@ -475,7 +475,8 @@ host receipt and cannot qualify by simulation.
 - [x] 2026-12-21 UTC. EP-M0 demonstrate reference retention.
 - [x] 2026-12-21 UTC. EP-M1 validate policy and decisions.
 - [x] 2026-12-21 UTC. EP-M2 establish ownership and bounded settlement.
-- [ ] EP-M3 deliver evidence, documentation, and library smoke receipts.
+- [x] 2026-12-21 UTC. EP-M3 deliver evidence, documentation, and library smoke
+      receipts.
 
 ## Surprises & discoveries
 
@@ -534,7 +535,7 @@ foreign stop assertion to fail. The guard was restored. A separate container
 check of production code confirmed a five-second runtime, one-second grace, OOM
 kill policy, 50 percent CPU, 128 MiB memory and 20 tasks. The launcher returned
 zero, the manager reported success and cleanup completed (see `/tmp/319ad1`).
-Full fixture acceptance remains in EP-M3.
+The EP-M3 receipt below supersedes this preliminary probe.
 
 EP-M1 review added typed enums for closed vocabularies. Keep the manager result
 open to preserve unknown wire values. Independent infrastructure assertions
@@ -564,6 +565,38 @@ invocation `d5879a87c07e44a79b0da65b67be7626` for success (launcher 0, active
 unloaded after unref and allowed fresh unreferenced replacements that also
 unloaded. The run log is `/tmp/319real8`. No production manager was used for
 these tests.
+
+### EP-M3 acceptance
+
+Review exposed a distinction between an ambiguous recovery and a failed fresh
+launch. Preserve the old receipt in the former case and persist the setup error
+in the latter. Both regression checks pass. The guide examples now use fresh
+paths and independent interpreter namespaces.
+
+The first container deadline case lacked runtime attribution. Bounded journal
+collection supplied the exact manager event and the case passed. The first
+production collision comparison included a volatile MemoryAvailable counter.
+The manager refused the creation and the held invocation survived. Verify
+identity, state, result and timestamps separately from live counters. Stale
+recovery initially rewrote the receipt. The regression now checks the original
+bytes after a refused recovery.
+
+The final explicit targets ran on image
+`sha256:d5f8035a8727ae8a8e8a54930a6e208c1852852910cfc498dfacd04da6eb3081` with
+systemd 257-33 and Python 3.14.8. Retention passed twice in isolation and again
+in the six-case library run. Production held `bb962e0be7e349fd87cef75e6ceb2e32`
+through success and `5d1f5432dbe0487a913b0f8d9b4bf926` through timeout. Both
+confirmed absence, rejected stale recovery and unloaded the unreferenced
+replacement. The four library checks confirmed success, exit seven,
+cancellation and deadline expiry with fresh interpreter readback and no
+remaining payload. See `/tmp/319final-test-scope-retention` and
+`/tmp/319final-test-scope-library`.
+
+All 308 scope tests and three snapshots passed. The publication suite lives
+under rust_prover_tools/unittests, correcting the original command. Its 11
+tests and nine Verus tests passed. The decision record and design are linked
+from the guides. No formal proof changed. Hosted command acceptance and
+resource destruction remain outside 2.2.1.
 
 ## Revision note
 
