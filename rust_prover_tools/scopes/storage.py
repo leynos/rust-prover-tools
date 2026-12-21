@@ -5,11 +5,13 @@ from __future__ import annotations
 import dataclasses as dc
 import json
 import os
+import secrets
 import tempfile
+import time
 from pathlib import Path
 
 from .decisions import Cause, Request, Stops, Verifier
-from .models import ScopeEvidence
+from .models import ScopeAttempt, ScopeEvidence
 from .policy import ScopePolicy
 
 
@@ -110,3 +112,76 @@ def load(path: Path) -> ScopeEvidence:
     return ScopeEvidence(
         **(data | {"errors": tuple(data["errors"]), "journal": tuple(data["journal"])})
     )
+
+
+def _boot() -> str:
+    """Bind the time window to the local boot."""
+    return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+
+
+def prepare(item: ScopeAttempt, policy: ScopePolicy) -> ScopeEvidence:
+    """Reserve a private destination and durable identity before any submission.
+
+    Parameters
+    ----------
+    item : ScopeAttempt
+        Invocation with a fresh directory.
+    policy : ScopePolicy
+        Limits to persist alongside the identity.
+
+    Returns
+    -------
+    ScopeEvidence
+        Initial generation with no submission recorded.
+
+    Raises
+    ------
+    OSError
+        Creation, boot identification or durable publication failed.
+    """
+    item.directory.mkdir(mode=0o700)
+    sync_directory(item.directory.parent)
+    capture = item.directory.absolute() / "output.log"
+    capture.touch(mode=0o600, exist_ok=False)
+    record = ScopeEvidence(
+        run=item.run,
+        ordinal=item.ordinal,
+        unit=f"proof-{secrets.token_hex(16)}.scope",
+        token=secrets.token_hex(24),
+        policy=policy,
+        diagnostic=item.diagnostic,
+        capture=str(capture),
+        started_us=time.monotonic_ns() // 1000,
+        boot=_boot(),
+    )
+    publish(item.directory / "scope.json", record)
+    return record
+
+
+def reserve(path: Path, operation: str) -> bool:
+    """Claim a dispatch durably even across simultaneous recovery attempts.
+
+    Parameters
+    ----------
+    path : Path
+        Original receipt in the private attempt directory.
+    operation : str
+        Marker filename for the stop or reset.
+
+    Returns
+    -------
+    bool
+        True only for the first caller after a successful directory sync.
+
+    Raises
+    ------
+    OSError
+        Creation or sync failed. Withhold dispatch even if the marker remains.
+    """
+    marker = path.with_name(operation)
+    try:
+        marker.touch(mode=0o600, exist_ok=False)
+    except FileExistsError:
+        return False
+    sync_directory(marker.parent)
+    return True

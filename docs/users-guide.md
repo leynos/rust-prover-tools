@@ -1283,7 +1283,11 @@ print(recovered.cleaned, recovered.errors)
 
 Recovery checks the same unit token and invocation before stopping or resetting
 a loaded unit. Unknown manager ownership leaves the receipt unresolved. Keep
-the receipt when investigating an incomplete run.
+the entire attempt directory in place. The exclusive `stop.requested` and
+`reset.requested` files reserve each dispatch before sending it. Recovery
+observes an uncertain request without repeating it, even if a crash happened
+between reservation and dispatch. A unit that remains loaded may need manual
+investigation.
 
 The backend requires Linux, systemd 254 or later, a reachable user manager and
 delegation for requested controllers. The isolated acceptance target
