@@ -168,8 +168,7 @@ def invocation(
     return ScopeAttempt(prover, 1, command, tmp_path / event)
 
 
-@pytest.fixture
-def wire(item: ScopeAttempt, monkeypatch: pytest.MonkeyPatch) -> Wire:
+def install_wire(item: ScopeAttempt, monkeypatch: pytest.MonkeyPatch) -> Wire:
     """Install only the manager, clock, journal and evidence fault boundaries.
 
     Parameters
@@ -217,6 +216,9 @@ def wire(item: ScopeAttempt, monkeypatch: pytest.MonkeyPatch) -> Wire:
     monkeypatch.setattr(journal, "collect", collect)
     monkeypatch.setattr(storage, "publish", publish)
     return bus
+
+
+wire = pytest.fixture(name="wire")(install_wire)
 
 
 @when("I run the proof with explicit limits", target_fixture="result")

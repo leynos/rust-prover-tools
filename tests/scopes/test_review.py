@@ -5,16 +5,15 @@ from __future__ import annotations
 import asyncio
 import dataclasses as dc
 import typing as typ
+from pathlib import Path
 from unittest import mock
 
 import pytest
 
 from rust_prover_tools.scopes import Request, lifecycle, run_scoped, storage
 
+from .test_library import install_wire, invocation
 from .test_lifecycle import POLICY, attempt, install
-
-if typ.TYPE_CHECKING:
-    from pathlib import Path
 
 
 def test_private_events(
@@ -73,42 +72,40 @@ def test_evidence_reason_roundtrip(tmp_path: Path) -> None:
     ), "overwrote prior cause"
 
 
-@pytest.mark.parametrize(("limit", "allowed"), [(0, False), (40, True), (-1, True)])
-def test_nice_preflight(
-    monkeypatch: pytest.MonkeyPatch, limit: int, *, allowed: bool
-) -> None:
-    """Reject unavailable priorities before creating a launcher task."""
+@pytest.mark.parametrize("event", ["denied", "lost", "retained", "limit", "unlimited"])
+def test_priority(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str) -> None:
+    """Only a successful helper priority check may release the payload."""
     import resource
 
+    item = invocation(tmp_path, monkeypatch, "kani", event)
+    install_wire(item, monkeypatch)
+    limit = {"limit": 40, "unlimited": -1}.get(event, 0)
     monkeypatch.setattr(resource, "getrlimit", lambda _: (limit, limit))
     monkeypatch.setattr(lifecycle.launcher.os, "getpriority", lambda *_: 0)
-    policy = dc.replace(POLICY, nice=-1)
-    monkeypatch.setattr(
-        lifecycle.launcher.Path, "read_text", lambda *_a, **_kw: "CapEff: 0"
+    read = Path.read_text
+
+    def status(path: Path, **options: str) -> str:
+        """Model effective-only and ambient capability sets without privileges."""
+        if path == Path("/proc/thread-self/status"):
+            return {"lost": "CapEff: 800000", "retained": "CapAmb: 800000"}.get(
+                event, "CapEff: 0"
+            )
+        return read(path, **options)
+
+    monkeypatch.setattr(Path, "read_text", status)
+    helper = tmp_path / "helper.py"
+    source = Path(lifecycle.launcher.__file__).with_name("helper.py")
+    effect = "raise PermissionError" if event == "lost" else "pass"
+    helper.write_text(
+        f"import os,runpy\ndef apply(*args): {effect}\n"
+        f"os.setpriority=apply\nrunpy.run_path({str(source)!r}, run_name='__main__')",
+        encoding="utf-8",
     )
-    if allowed:
-        lifecycle.launcher._priority(policy)
-    else:
-        with pytest.raises(PermissionError, match="priority limit"):
-            lifecycle.launcher._priority(policy)
-        monkeypatch.setattr(
-            lifecycle.launcher.Path, "read_text", lambda *_a, **_kw: "CapAmb: 00800000"
-        )
-        lifecycle.launcher._priority(policy)
-
-
-def test_priority_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Distinguish a refused priority from a generic launch failure."""
-    import resource
-
-    monkeypatch.setattr(
-        lifecycle.manager, "connect", mock.AsyncMock(return_value=mock.Mock())
-    )
-    monkeypatch.setattr(resource, "getrlimit", lambda _: (0, 0))
-    monkeypatch.setattr(lifecycle.launcher.os, "getpriority", lambda *_: 0)
-    monkeypatch.setattr(lifecycle.launcher, "_can_raise_priority", lambda: False)
-    result = asyncio.run(run_scoped(attempt(tmp_path), dc.replace(POLICY, nice=-1)))
-    assert not result.submitted, "priority failure scheduled a launch"
-    assert "execution: PriorityDeniedError" in result.errors, (
-        "missing priority diagnostic"
+    monkeypatch.setattr(lifecycle.launcher, "__file__", str(helper))
+    result = asyncio.run(run_scoped(item, dc.replace(POLICY, nice=-1)))
+    refused = event in {"denied", "lost"}
+    assert result.submitted == (event != "denied"), "wrong launch boundary"
+    assert (tmp_path / "done").exists() != refused, "incorrect payload release"
+    assert ("execution: PriorityDeniedError" in result.errors) == refused, (
+        "priority diagnostic"
     )
