@@ -848,6 +848,21 @@ available. The other categories are unchanged. The
 [CI run for ef93f31](https://github.com/leynos/rust-prover-tools/actions/runs/50808248448)
 passed. The corrected candidate requires fresh validation and assessment.
 
+The
+[pre-merge follow-up](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7913488360)
+also required a lookup mismatch test and deterministic launcher time. The
+first test confirms that a changed owner permanently revokes dispatch even if
+the old name returns. The three handshake cases initially rejected the clock
+argument. They now reuse the supervision `Clock` protocol and `SystemClock`
+implementation through the internal launcher. Observed lines carry the injected
+UTC time and three seconds of elapsed time. All 15 focused bus and launcher
+tests passed. CodeScene flagged five launcher arguments and a complex handshake
+test. Pairing the line receiver with its clock keeps four arguments. A separate
+assertion checks both timestamps on each observed line. All 345 focused tests
+passed including three snapshots. Relative to `d907b86`, the changes add nine
+production lines and 38 test lines. Cumulative expenditure is 5,575 code lines
+with 425 remaining, 358 documentation lines and 14 configuration lines.
+
 ## Revision note
 
 Initial draft incorporates the Wyvern survey and community review. The first

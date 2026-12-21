@@ -1,6 +1,6 @@
 """Authenticate the helper and drain payload streams for the lifecycle coordinator.
 
-Call start with an attempt, policy, reserved identity and output callback.
+Call start with an attempt, policy, reserved identity and output settings.
 Check the returned helper against the manager before granting consent.
 """
 
@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses as dc
-import datetime as dt
 import json
 import os
 import socket
@@ -18,11 +17,11 @@ import sys
 import tempfile
 import typing as typ
 from pathlib import Path
-from time import monotonic
 
 import cuprum
 from cuprum.sh.stdio import StdioTarget
 
+from rust_prover_tools.supervision.clock import SystemClock
 from rust_prover_tools.supervision.launch_command import LaunchCommand
 from rust_prover_tools.supervision.launch_pid import PidRecorder
 from rust_prover_tools.supervision.pipe_drain import DrainConfig, PipeDrain, command_for
@@ -33,6 +32,7 @@ if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
     from rust_prover_tools.supervision.models import OutputLine
+    from rust_prover_tools.supervision.protocols import Clock
 
     from .models import ScopeAttempt
     from .policy import ScopePolicy
@@ -165,12 +165,20 @@ async def _run(
         return result.exit_code
 
 
+@dc.dataclass(frozen=True)
+class _Output:
+    """Bind the receiver to the clock used to timestamp its lines."""
+
+    on_line: cabc.Callable[[OutputLine], None]
+    clock: Clock = dc.field(default_factory=SystemClock)
+
+
 def start(
     attempt: ScopeAttempt,
     policy: ScopePolicy,
     *,
     identity: tuple[str, str],
-    on_line: cabc.Callable[[OutputLine], None],
+    output: _Output,
 ) -> Running:
     """Start one systemd-run process with the attempt's literal arguments.
 
@@ -182,8 +190,8 @@ def start(
         Runtime controls and payload priority.
     identity : tuple[str, str]
         Unique unit name and private description token.
-    on_line : Callable[[OutputLine], None]
-        Receives each drained output line.
+    output : _Output
+        Line receiver and clock for UTC timestamps and elapsed time.
 
     Returns
     -------
@@ -218,12 +226,13 @@ def start(
         str(policy.nice),
         *attempt.command.argv,
     )
+    clock = output.clock
     config = DrainConfig(
-        clock=lambda: dt.datetime.now(dt.UTC),
-        monotonic=monotonic,
+        clock=clock.now,
+        monotonic=clock.monotonic,
         max_line_bytes=8192,
-        on_line=lambda line: on_line(typ.cast("OutputLine", line)),
-        started=monotonic(),
+        on_line=lambda line: output.on_line(typ.cast("OutputLine", line)),
+        started=clock.monotonic(),
     )
     command = LaunchCommand(argv, attempt.command.cwd)
     running.task = asyncio.create_task(_run(command, running.recorder, config))

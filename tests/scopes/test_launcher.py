@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
+import itertools
 import sys
 import typing as typ
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -66,11 +69,15 @@ async def _drive(command: LaunchCommand, event: str) -> None:
     """Observe the two pipes and ensure the consent channel is single-use."""
     attempt = ScopeAttempt("test", 0, command, Path.cwd(), diagnostic=event != "allow")
     lines: list[OutputLine] = []
+    timestamp = dt.datetime(2025, 1, 1, tzinfo=dt.UTC)
+    clock = mock.Mock()
+    clock.now.return_value = timestamp
+    clock.monotonic.side_effect = itertools.chain([12.0], itertools.repeat(15.0))
     running = launcher.start(
         attempt,
         ScopePolicy(5_000_000, 1_000_000),
         identity=("test.scope", "owned"),
-        on_line=lines.append,
+        output=launcher._Output(lines.append, clock),
     )
     try:
         async with asyncio.timeout(5):
@@ -88,9 +95,18 @@ async def _drive(command: LaunchCommand, event: str) -> None:
     finally:
         running.close()
     if event == "allow":
+        _check_times(lines, timestamp)
         assert status == 7, "propagate the payload exit code"
         assert any(line.text == "$HOME a literal $" for line in lines)
         assert any(line.stream == "stderr" for line in lines), "drain both streams"
         assert all(len(line.text.encode()) <= 8192 for line in lines), "bound each line"
     else:
         assert status != 0, "never report success after withholding consent"
+
+
+def _check_times(lines: list[OutputLine], timestamp: dt.datetime) -> None:
+    """Check that the launcher used both injected clocks for each line."""
+    assert lines, "no output to timestamp"
+    for line in lines:
+        assert line.timestamp_utc == timestamp, "wrong clock"
+        assert line.elapsed_seconds == 3, "wrong elapsed time"

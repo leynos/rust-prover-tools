@@ -124,7 +124,7 @@ class _Run(_Cancellation):
         identity = (r.unit, r.token)
         try:
             return self.ports.launch(
-                item, r.policy, identity=identity, on_line=self.line
+                item, r.policy, identity=identity, output=launcher._Output(self.line)
             )
         except Exception:
             self.record = dc.replace(r, submitted=False)
