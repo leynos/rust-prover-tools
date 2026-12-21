@@ -838,6 +838,16 @@ cases respectively. Local review caught a misleading description of priority
 handling. The helper applies priority before requesting consent. Clarified that
 order and which peer verifies membership without changing the protocol.
 
+The
+[assessment of ef93f31](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7913422984)
+confirmed the new tests and internal boundaries. The remaining review
+corrections describe the waiting module arguments, recovery of cleaned and
+malformed records, constructor defaults and the five action return types. These
+docstrings add 37 code lines, bringing expenditure to 5,528 of 6,000 with 472
+available. The other categories are unchanged. The
+[CI run for ef93f31](https://github.com/leynos/rust-prover-tools/actions/runs/50808248448)
+passed. The corrected candidate requires fresh validation and assessment.
+
 ## Revision note
 
 Initial draft incorporates the Wyvern survey and community review. The first
