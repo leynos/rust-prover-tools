@@ -598,6 +598,12 @@ tests and nine Verus tests passed. The decision record and design are linked
 from the guides. No formal proof changed. Hosted command acceptance and
 resource destruction remain outside 2.2.1.
 
+CodeScene flagged branching in launch, settlement, manager decoding, journal
+matching and policy readback. Separate those decisions and group the three
+optional callback keywords in a typed dictionary. The existing named calls
+remain valid. All 349 focused policy and scope checks and six container cases
+passed after the change.
+
 ## Revision note
 
 Initial draft incorporates the Wyvern survey and community review. The first

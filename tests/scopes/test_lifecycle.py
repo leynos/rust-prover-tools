@@ -12,6 +12,7 @@ import pytest
 
 from rust_prover_tools.scopes import (
     ScopeAttempt,
+    ScopeEvidence,
     ScopePolicy,
     lifecycle,
     manager,
@@ -297,3 +298,33 @@ def test_failed_start_receipt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert result.setup_failed, "a launcher exception is a setup failure"
     assert result.errors, "preserve failure details"
     assert storage.load(item.directory / "scope.json") == result, "lost setup evidence"
+
+
+def test_descendant_outlives_launcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the live monitor until the scope empties even after launcher exit.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Evidence parent for the scripted attempt.
+    monkeypatch : pytest.MonkeyPatch
+        Install a live scope whose launcher has already closed both pipes.
+    """
+    script = install(monkeypatch, "descendant")
+
+    async def drive() -> ScopeEvidence:
+        """Hold the child beyond launcher completion, then let it leave."""
+        task = asyncio.create_task(run_scoped(attempt(tmp_path), POLICY))
+        await script.gate.wait()
+        script.done.set()
+        await script.task
+        await asyncio.sleep(0.15)
+        closed_early = "close" in script.calls
+        script.state = "inactive"
+        result = await task
+        assert not closed_early, "settlement consumed its reserve while scope was live"
+        return result
+
+    assert asyncio.run(drive()).cleaned, "the terminal scope must unload"

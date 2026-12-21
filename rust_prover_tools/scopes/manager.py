@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses as dc
 import typing as typ
+from pathlib import Path
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -19,6 +20,38 @@ class Snapshot:
     group: str
     settings: dict[str, object]
     token: str
+
+
+def controls(facts: Snapshot) -> tuple[set[str], int | None]:
+    """Read delegation and memory for the scope.
+
+    Parameters
+    ----------
+    facts : Snapshot
+        Current identity and control group from the held scope.
+
+    Returns
+    -------
+    tuple[set[str], int | None]
+        Delegated controllers and current unit memory in bytes. An unreadable
+        optional memory.current sample yields None.
+
+    Raises
+    ------
+    OSError
+        The parent controller file cannot be read, so delegation is unknown.
+    ValueError
+        The memory sample is malformed.
+    """
+    group = Path("/sys/fs/cgroup") / facts.group.lstrip("/")
+    controllers = (
+        (group.parent / "cgroup.subtree_control").read_text(encoding="utf-8").split()
+    )
+    try:
+        memory = int((group / "memory.current").read_text(encoding="utf-8"))
+    except OSError:
+        return set(controllers), None
+    return set(controllers), memory
 
 
 class Held(typ.Protocol):

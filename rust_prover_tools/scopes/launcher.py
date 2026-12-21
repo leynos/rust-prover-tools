@@ -74,8 +74,8 @@ class Running:
             self._listener.settimeout(0.0)
             self._resources = stack.pop_all()
 
-    async def peer(self) -> int:
-        """Authenticate the launcher before transferring private settings."""
+    async def _accept(self) -> socket.socket:
+        """Transfer ownership of an accepted channel before closing the listener."""
         loop = asyncio.get_running_loop()
         channel, _ = await loop.sock_accept(self._listener)
         if self._listener.fileno() < 0:
@@ -83,6 +83,12 @@ class Running:
             raise ConnectionError
         self._peer = self._resources.enter_context(channel)
         self._listener.close()
+        return channel
+
+    async def peer(self) -> int:
+        """Authenticate the launcher before transferring private settings."""
+        loop = asyncio.get_running_loop()
+        channel = await self._accept()
         pid = _identity(channel)
         if pid != self.recorder.pid:
             raise PermissionError

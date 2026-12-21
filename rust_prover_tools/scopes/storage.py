@@ -85,7 +85,14 @@ def load(path: Path) -> ScopeEvidence:
         If the record shape is incomplete or incompatible.
     """
     data = json.loads(path.read_bytes())
-    for field in ("cleaned", "submitted", "diagnostic", "interrupted", "setup_failed"):
+    for field in (
+        "cleaned",
+        "submitted",
+        "diagnostic",
+        "interrupted",
+        "setup_failed",
+        "escalated",
+    ):
         if type(data[field]) is not bool:
             message = f"invalid scope receipt flag: {field}"
             raise ValueError(message)

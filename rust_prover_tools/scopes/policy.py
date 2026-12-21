@@ -76,10 +76,8 @@ class ScopePolicy:
             "IOWeight": ("io", self.io_weight),
         }
 
-    def verify(
-        self, settings: cabc.Mapping[str, object], controllers: cabc.Collection[str]
-    ) -> None:
-        """Require delegation and exact unwrapped Scope values before consent."""
+    def _expected(self, controllers: cabc.Collection[str]) -> dict[str, object]:
+        """Translate requested units only for delegated controllers."""
         expected: dict[str, object] = {
             "RuntimeMaxUSec": self.runtime_us,
             "TimeoutStopUSec": self.grace_us,
@@ -95,7 +93,13 @@ class ScopePolicy:
                 expected["CPUQuotaPerSecUSec"] = value * _US_PER_PERCENT
             else:
                 expected[key] = value
-        for key, setting in expected.items():
+        return expected
+
+    def verify(
+        self, settings: cabc.Mapping[str, object], controllers: cabc.Collection[str]
+    ) -> None:
+        """Require delegation and exact unwrapped Scope values before consent."""
+        for key, setting in self._expected(controllers).items():
             actual = settings.get(key)
             if type(actual) is not type(setting) or actual != setting:
                 message = f"missing or rejected scope property: {key}"

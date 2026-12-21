@@ -26,6 +26,16 @@ def _invalid() -> typ.Never:
     raise ConnectionError(message)
 
 
+def _unit_path(reply: Message) -> str:
+    """Reject empty or malformed success before certifying absence."""
+    if reply.signature != "o" or not reply.body:
+        _invalid()
+    path = reply.body[0]
+    if not isinstance(path, str) or not path.startswith(_ROOT + "/unit/"):
+        _invalid()
+    return path
+
+
 @dc.dataclass
 class Bus:
     """Use a unique destination even if a new manager takes the public name."""
@@ -80,13 +90,11 @@ class Bus:
         if reply.sender != dest:
             _invalid()
         if reply.message_type == MessageType.ERROR:
-            if method == "GetUnit" and reply.error_name == _SERVICE + ".NoSuchUnit":
+            if (method, reply.error_name) == ("GetUnit", _SERVICE + ".NoSuchUnit"):
                 return None
             raise RuntimeError(reply.error_name)
-        if method == "GetUnit" and reply.signature != "o":
-            _invalid()
-        if method == "GetUnit" and not reply.body:
-            _invalid()
+        if method == "GetUnit":
+            return _unit_path(reply)
         return reply.body[0] if reply.body else None
 
     async def pin(self) -> None:
@@ -138,6 +146,20 @@ class Bus:
         )
 
 
+async def _auth_line(channel: socket.socket) -> str:
+    """Reject EOF and oversized replies before the client can spin."""
+    line = bytearray()
+    loop = asyncio.get_running_loop()
+    for _ in range(8192):
+        byte = await loop.sock_recv(channel, 1)
+        if not byte:
+            raise ConnectionError
+        line.extend(byte)
+        if line.endswith(b"\r\n"):
+            return line[:-2].decode()
+    raise ConnectionError
+
+
 async def open_wire() -> Bus:
     """Dispose of partial connections if authentication or pinning fails."""
     from dbus_next.aio import MessageBus
@@ -156,6 +178,10 @@ async def open_wire() -> Bus:
             )
             self._stream = self._sock.makefile("rwb")
             self._fd = self._sock.fileno()
+
+        async def _auth_readline(self) -> str:
+            """Use the bounded reader in place of the pinned client's EOF loop."""
+            return await _auth_line(self._sock)
 
         async def establish(self) -> None:
             """Close both file owners when connection setup fails."""

@@ -37,11 +37,18 @@ def _message(record: ScopeEvidence, line: str) -> str | None:
         return None
     if row.get("USER_UNIT") != record.unit or row.get("_COMM") != "systemd":
         return None
-    for field in ("USER_INVOCATION_ID", "INVOCATION_ID"):
-        if field in row and row[field] != record.invocation:
-            return None
+    if not _matches_invocation(record, row):
+        return None
     message = row.get("MESSAGE")
     return message if isinstance(message, str) else ""
+
+
+def _matches_invocation(record: ScopeEvidence, row: dict[str, object]) -> bool:
+    """Reject contradictory invocation labels while tolerating absent fields."""
+    return all(
+        row.get(key, record.invocation) == record.invocation
+        for key in ("USER_INVOCATION_ID", "INVOCATION_ID")
+    )
 
 
 def filter_lines(record: ScopeEvidence, lines: cabc.Iterable[str]) -> ScopeEvidence:

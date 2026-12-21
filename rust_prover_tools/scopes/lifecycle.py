@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import journal, launcher, manager, storage
 from .decisions import Request
+from .manager import controls as _controls
 from .models import ScopeEvidence
 
 if typ.TYPE_CHECKING:
@@ -56,19 +57,6 @@ def _prepare(item: ScopeAttempt, policy: ScopePolicy) -> ScopeEvidence:
     return record
 
 
-def _controls(facts: manager.Snapshot) -> tuple[set[str], int | None]:
-    """Read delegation and memory from the unit rather than the reporter."""
-    group = Path("/sys/fs/cgroup") / facts.group.lstrip("/")
-    controllers = (
-        (group.parent / "cgroup.subtree_control").read_text(encoding="utf-8").split()
-    )
-    try:
-        memory = int((group / "memory.current").read_text(encoding="utf-8"))
-    except OSError:
-        return set(controllers), None
-    return set(controllers), memory
-
-
 @dc.dataclass
 class _Run:
     """Mutable operation state never escapes to a caller or another attempt."""
@@ -102,18 +90,23 @@ class _Run:
 
     def line(self, line: OutputLine) -> None:
         """Keep draining both pipes even when one evidence sink breaks."""
+        self.write_capture(line)
+        if self.observer is None:
+            return
+        try:
+            self.observer.line(line)
+        except Exception as exc:  # ruff: ignore[blind-except] - isolate caller callbacks
+            self.error("observer", exc)
+            self.observer = None
+
+    def write_capture(self, line: OutputLine) -> None:
+        """Flush the capture independently of caller observation."""
         if self.capture:
             try:
                 self.capture.write(f"{line.stream} {line.text}\n")
                 self.capture.flush()
             except OSError as exc:
                 self.error("capture", exc)
-        if self.observer:
-            try:
-                self.observer.line(line)
-            except Exception as exc:  # ruff: ignore[blind-except] - isolate caller callbacks
-                self.error("observer", exc)
-                self.observer = None
 
     def stopping(self) -> bool:
         """Record the first local signal independently of manager attribution."""
@@ -141,21 +134,27 @@ class _Run:
             self.held = await self.bus.acquire(r.unit, r.token, r.invocation)
         return self.held
 
-    async def consent(self, running: launcher.Running) -> None:
-        """Withhold execution until settings and membership agree with the receipt."""
+    async def wait_for_peer(self, running: launcher.Running) -> bool:
+        """Wait for an authenticated peer while checking cancellation."""
         peer = asyncio.create_task(running.peer())
         try:
             while not peer.done():
                 if self.stopping():
-                    return
+                    return False
                 if running.task.done():
                     raise ConnectionError
                 await asyncio.wait({peer, running.task}, timeout=_POLL)
             await peer
+            return True
         finally:
             if not peer.done():
                 peer.cancel()
                 await asyncio.gather(peer, return_exceptions=True)
+
+    async def consent(self, running: launcher.Running) -> None:
+        """Withhold execution until settings and membership agree with the receipt."""
+        if not await self.wait_for_peer(running):
+            return
         held = await self.acquire()
         if held is None:
             message = "helper has no loaded scope"
@@ -190,10 +189,18 @@ class _Run:
                 item, r.policy, identity=(r.unit, r.token), on_line=self.line
             )
             await self.consent(self.running)
-        async with asyncio.timeout((r.policy.runtime_us + r.policy.grace_us) / 1e6 + 3):
-            while self.released and not self.stopping():
-                if self.running.task.done():
-                    return
+        if self.released and self.held:
+            await self.monitor(self.running, self.held)
+
+    async def monitor(self, running: launcher.Running, held: manager.Held) -> None:
+        """Reserve settlement time for cleanup, including redirected descendants."""
+        policy = self.record.policy
+        async with asyncio.timeout((policy.runtime_us + policy.grace_us) / 1e6 + 3):
+            while not self.stopping():
+                if running.task.done():
+                    running.task.result()
+                    if (await held.read()).state in _TERMINAL:
+                        return
                 await asyncio.sleep(_POLL)
 
     def should_stop(self) -> bool:
@@ -250,6 +257,10 @@ class _Run:
         await self.reap(deadline)
         if self.running and self.running.task.done():
             self.save()
+        await self.unload(deadline)
+
+    async def unload(self, deadline: float) -> None:
+        """Require observed collection after dropping the hold."""
         if self.held and self.bus:
             async with asyncio.timeout_at(deadline):
                 await self.held.release()
@@ -280,6 +291,16 @@ class _Run:
         finally:
             if self.bus:
                 self.bus.close()
+        self.classify_result()
+        if self.cancelled:
+            self.stopping()
+        # A stale recovery has no authority to replace the original generation.
+        if any((self.capture is not None, self.record.cleaned, self.held)):
+            self.save()
+        return self.record
+
+    def classify_result(self) -> None:
+        """Give the adapter the finished observation and termination evidence."""
         if self.classify and self.released:
             try:
                 observation = self.observer.finish() if self.observer else None
@@ -287,12 +308,6 @@ class _Run:
                 self.record = dc.replace(self.record, verifier=verdict)
             except Exception as exc:  # ruff: ignore[blind-except] - external classifier
                 self.error("classification", exc)
-        if self.cancelled:
-            self.stopping()
-        # A stale recovery has no authority to replace the original generation.
-        if any((self.capture is not None, self.record.cleaned, self.held)):
-            self.save()
-        return self.record
 
 
 async def _drive(run: _Run, item: ScopeAttempt) -> ScopeEvidence:
@@ -306,20 +321,28 @@ async def _drive(run: _Run, item: ScopeAttempt) -> ScopeEvidence:
     return await run.finish()
 
 
-# Keep the five approved public ports explicit.
-# pylint: disable-next=too-many-arguments
-async def run_scoped(  # ruff: ignore[too-many-arguments] - explicit public ports
-    attempt: ScopeAttempt,
-    policy: ScopePolicy,
-    *,
-    observer: Observer | None = None,
-    classify: Classifier | None = None,
-    cancellation: Cancellation | None = None,
+class Callbacks(typ.TypedDict, total=False):
+    """Optional keyword-only ports for a single invocation."""
+
+    observer: Observer | None
+    classify: Classifier | None
+    cancellation: Cancellation | None
+
+
+async def run_scoped(
+    attempt: ScopeAttempt, policy: ScopePolicy, **callbacks: typ.Unpack[Callbacks]
 ) -> ScopeEvidence:
     """Run exactly one proof, deferring task cancellation through settlement."""
+    if callbacks.keys() - Callbacks.__annotations__.keys():
+        message = "unknown scope callback"
+        raise TypeError(message)
     record = _prepare(attempt, policy)
     run = _Run(
-        attempt.directory / "scope.json", record, observer, classify, cancellation
+        attempt.directory / "scope.json",
+        record,
+        callbacks.get("observer"),
+        callbacks.get("classify"),
+        callbacks.get("cancellation"),
     )
     with Path(record.capture).open("a", encoding="utf-8") as capture:
         run.capture = capture
