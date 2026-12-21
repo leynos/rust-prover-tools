@@ -1,6 +1,6 @@
 # Deliver the shared systemd scope library backend (2.2.1)
 
-Status: BLOCKED (approved repairs delivered, further code allowance pending)
+Status: APPROVED (6,000-line code exception authorized, review repairs pending)
 
 ## Purpose / big picture
 
@@ -447,8 +447,10 @@ all ExecPlans. Count executable hunks including tests as code, manifest and
 lock data as configuration, and prose as documentation. Include generated
 changes. No transfers between categories.
 
-- Code allows 3,600 lines for policy, coordinator, transport, fixtures, and
-  tests plus 900 for fault and recovery cases and 600 for review repairs.
+- Code allows 6,000 lines in total. The original 3,600 lines for implementation,
+  fixtures and tests plus 900 for fault and recovery cases remain the baseline.
+  The owner authorized 600 more lines at `99c1209` and a further 900 at
+  `02d2add` for review repairs.
 - Configuration allows 100 lines for dependency and test settings plus 200
   for lock resolution.
 - Documentation allows 500 lines for design and guides plus 150 for the
@@ -746,14 +748,67 @@ connection-bound coordinator so cancellation cannot transfer authority.
 The remaining requests require scripted bus sender and error cases, isolated
 controller reads, internal launch, storage and environment seams, a closed
 action type, adapter classification, test grouping and structured docstrings.
-The measured totals against `5debb372` are 5,098 code, 351 documentation and 14
-configuration lines. Two code lines cannot accommodate these repairs. Retain
-existing tests, count Python docstrings consistently and do not move costs
-between categories. Request a code-only ceiling of 5,500 lines to cover the
-added tests, internal interfaces and documentation within Python files. Keeping
-5,100 would require narrower accepted review criteria or substantial
-consolidation with a risk of losing regression coverage. Neither is assumed. No
-further public scope, dependency or fixture change is proposed.
+The earlier 5,100-line ceiling left two lines. The proposed 5,500-line ceiling
+was never adopted.
+
+### Authorized budget exception at 02d2add
+
+The owner raised the cumulative code ceiling from 5,100 to **6,000 lines** for
+PR #319. This clears the budget block and leaves **902 lines available** for
+the outstanding review work. Spend only what the repairs require. Configuration
+and documentation limits, internal dependency injection, the rootless Podman
+boundary and all other stop conditions remain unchanged.
+
+#### Expenditure at approval
+
+Reproduce the count with `git diff --numstat 5debb372 02d2add`. Add both
+columns for each path and exclude ExecPlans. Count Python docstrings with their
+modules. The following rows are disjoint.
+
+| Code area                                          | Lines     | What the change covers                                                          |
+| -------------------------------------------------- | --------: | ------------------------------------------------------------------------------- |
+| `rust_prover_tools/scopes/`                        | 2,112     | Policy, consent, manager ownership, execution, recovery and evidence            |
+| `tests/scopes/` excluding snapshots                | 2,521     | Scripted faults, generated histories, public API scenarios and isolated probes  |
+| `rust_prover_tools/unittests/test_scope_policy.py` | 133       | Limit validation, readback and escalation timing                                |
+| `tests/scopes/__snapshots__/`                      | 97        | Three complete normalized receipt comparisons                                   |
+| `scripts/scopes/` and `Makefile`                   | 208       | Disposable image, fixture lifecycle, offline failure tests and explicit targets |
+| `tests/test_kani_snapshot_publish_machine.py`      | 27        | Separate test-only correction to the draft-publication oracle                   |
+| **Total code**                                     | **5,098** | **902 remaining**                                                               |
+
+The manifest used 3 of 100 lines and the lockfile used 11 of 200. Guides,
+design, examples and the decision record used 351 of 650 documentation lines.
+No costs moved between categories.
+
+Code grew from 4,461 lines at `99c1209` to 5,091 at `bbcda24`. The 630-line
+increase covered the evidence stop distinction, capture closure, adapter
+boundaries, diagnostics and regression coverage. Recovery intent and priority
+checks brought the total to 5,096 at `36d25b3`. Helper-side priority denial
+brought it to 5,098 at `0ee26b1`. These are changes in the cumulative diff
+against the same base. Summing individual commit sizes would count rewritten
+lines repeatedly. The new 900-line extension was unspent at approval.
+
+#### Reuse and scope control
+
+- Both prover shapes use one coordinator and one recovery path. The generated
+  histories exercise the production `Progress` decisions while keeping the
+  manager oracle independent so that it can detect incorrect decisions.
+- The launcher reuses Cuprum, `LaunchCommand`, `PidRecorder` and `PipeDrain`.
+  Journal reads use `CommandSpec` and `run_command`. Diagnostics use the
+  existing `log_event` and `operation_span` helpers. The pinned, lazily loaded
+  dbus-next client handles the wire protocol. Custom code keeps the manager
+  owner and live reference bound to one connection.
+- Retention and library checks share the same rootless fixture and existing
+  Make, uv and pytest tooling. The fixture adapts the guildmaster-rpm lifecycle
+  and only the df12-ansible user-manager bootstrap. No extra test framework,
+  host provisioning or second systemd environment was introduced.
+- Storage tests share a receipt fixture. Priority cases reuse the library
+  manager fixture and real consent channel. Compact snapshot formatting
+  preserved every field, verified by comparing parsed JSON before changing the
+  recovery expectation.
+- Keep the remaining changes focused on the reconciled findings. Preserve
+  one owner for consent and settlement. Leave CLI integration and hosted
+  consumer acceptance to 2.2.2 and 2.2.3. Recount against the same base after
+  each repair and record changes in expenditure here.
 
 ## Revision note
 
