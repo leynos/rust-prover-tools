@@ -16,6 +16,7 @@ import typing as typ
 from pathlib import Path
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
     import contextlib
 
     from rust_prover_tools.supervision.models import OutputLine
@@ -131,7 +132,20 @@ def _boot() -> str:
     return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
 
 
-def prepare(item: ScopeAttempt, policy: ScopePolicy) -> ScopeEvidence:
+@dc.dataclass
+class _Inputs:
+    """Supply identity and local boot observations for isolated preparation."""
+
+    clock: cabc.Callable[[], int] = dc.field(default_factory=lambda: time.monotonic_ns)
+    identity: cabc.Callable[[int], str] = dc.field(
+        default_factory=lambda: secrets.token_hex
+    )
+    boot: cabc.Callable[[], str] = dc.field(default_factory=lambda: _boot)
+
+
+def prepare(
+    item: ScopeAttempt, policy: ScopePolicy, *, _inputs: _Inputs | None = None
+) -> ScopeEvidence:
     """Reserve a private destination and durable identity before any submission.
 
     Parameters
@@ -151,6 +165,7 @@ def prepare(item: ScopeAttempt, policy: ScopePolicy) -> ScopeEvidence:
     OSError
         Creation, boot identification or durable publication failed.
     """
+    inputs = _inputs or _Inputs()
     item.directory.mkdir(mode=0o700)
     sync_directory(item.directory.parent)
     capture = item.directory.absolute() / "output.log"
@@ -158,13 +173,13 @@ def prepare(item: ScopeAttempt, policy: ScopePolicy) -> ScopeEvidence:
     record = ScopeEvidence(
         run=item.run,
         ordinal=item.ordinal,
-        unit=f"proof-{secrets.token_hex(16)}.scope",
-        token=secrets.token_hex(24),
+        unit=f"proof-{inputs.identity(16)}.scope",
+        token=inputs.identity(24),
         policy=policy,
         diagnostic=item.diagnostic,
         capture=str(capture),
-        started_us=time.monotonic_ns() // 1000,
-        boot=_boot(),
+        started_us=inputs.clock() // 1000,
+        boot=inputs.boot(),
     )
     publish(item.directory / "scope.json", record)
     return record
@@ -219,10 +234,14 @@ class _Receipt:
         if issue not in self.record.errors:
             self.record = dc.replace(self.record, errors=(*self.record.errors, issue))
 
+    def _publish(self) -> None:
+        """Dispatch publication through the receipt boundary."""
+        publish(self.path, self.record)
+
     def save(self) -> bool:
         """Record OSError and return False to veto consent if publication fails."""
         try:
-            publish(self.path, self.record)
+            self._publish()
         except OSError as exc:
             self.error("receipt", exc)
             return False

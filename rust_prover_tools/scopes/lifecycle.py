@@ -1,5 +1,6 @@
 """Coordinate launch, consent, stop and bounded settlement for a single attempt.
 
+Await run_scoped for a fresh attempt or recover_scope for an existing receipt.
 Storage owns receipt and capture failures, while manager owns unit authority.
 """
 
@@ -9,23 +10,21 @@ import asyncio
 import contextlib
 import dataclasses as dc
 import logging
-import time
 import typing as typ
 from pathlib import Path
 
 from rust_prover_tools.observability import log_event, operation_span
 
-from . import journal, launcher, manager, storage
+from . import launcher, manager
 from .cancellation import _Cancellation
-from .decisions import Progress, Request
+from .decisions import Action, ManagerResult, Progress, Request
 from .execution import drive as _drive
 from .execution import shield as _shield
 from .manager import controls as _controls
 from .models import Callbacks, ScopeEvidence
+from .ports import _Ports
 
 if typ.TYPE_CHECKING:
-    import collections.abc as cabc
-
     from rust_prover_tools.supervision.models import OutputLine
 
     from .models import Classifier, Observer, ScopeAttempt
@@ -33,19 +32,6 @@ if typ.TYPE_CHECKING:
 
 
 _LOG = logging.getLogger(__name__)
-
-
-@dc.dataclass
-class _Ports:
-    """Supply environment effects privately at the coordinator boundary."""
-
-    connect: cabc.Callable[[], cabc.Awaitable[manager.Manager]] = dc.field(
-        default_factory=lambda: manager.connect
-    )
-    collect: cabc.Callable[[ScopeEvidence], cabc.Awaitable[ScopeEvidence]] = dc.field(
-        default_factory=lambda: journal.collect
-    )
-    clock: cabc.Callable[[], int] = dc.field(default_factory=lambda: time.monotonic_ns)
 
 
 @dc.dataclass
@@ -59,6 +45,10 @@ class _Run(_Cancellation):
     running: launcher.Running | None = None
     sampled: bool = False
     ports: _Ports = dc.field(default_factory=_Ports)
+
+    def _publish(self) -> None:
+        """Keep publication effects behind the private coordinator ports."""
+        self.ports.publish(self.path, self.record)
 
     def event(self, state: str) -> None:
         """Publish a bounded category without unit identifiers or payloads."""
@@ -133,7 +123,9 @@ class _Run(_Cancellation):
         r = self.record
         identity = (r.unit, r.token)
         try:
-            return launcher.start(item, r.policy, identity=identity, on_line=self.line)
+            return self.ports.launch(
+                item, r.policy, identity=identity, on_line=self.line
+            )
         except Exception:
             self.record = dc.replace(r, submitted=False)
             raise
@@ -147,7 +139,7 @@ class _Run(_Cancellation):
             if self.poll_cancellation():
                 return
             self.record = dc.replace(self.record, submitted=True)
-            if self.progress().launch(published=self.save()) == "abort":
+            if self.progress().launch(published=self.save()) is Action.ABORT:
                 self.record = dc.replace(self.record, submitted=False)
                 return
             self.event("launch")
@@ -201,10 +193,13 @@ class _Run(_Cancellation):
             is not manager.Phase.TERMINAL
         ):
             stopping = not requested and self.request_cleanup()
-            if self.progress().active(stopping=stopping, requested=requested) == "stop":
+            if (
+                self.progress().active(stopping=stopping, requested=requested)
+                is Action.STOP
+            ):
                 requested = True
                 self.save()
-                if storage.reserve(self.path, "stop.requested"):
+                if self.ports.reserve(self.path, "stop.requested"):
                     self.event("stop")
                     await held.stop()
             await asyncio.sleep(0.05)
@@ -219,24 +214,22 @@ class _Run(_Cancellation):
             manager=facts.result or None,
             active_us=facts.active_us,
             inactive_us=facts.inactive_us,
-            stops=self.record.stops.observe(oom=facts.result == "oom-kill"),
+            stops=self.record.stops.observe(oom=facts.result_kind is ManagerResult.OOM),
         )
         self.record = await self.ports.collect(self.record)
         self.event(str(self.record.stops.cause or "harvest"))
-        action = self.progress().terminal(
-            failed=facts.state == "failed", published=self.save()
-        )
-        if action == "reset" and storage.reserve(self.path, "reset.requested"):
+        action = self.progress().terminal(failed=facts.failed, published=self.save())
+        if action is Action.RESET and self.ports.reserve(self.path, "reset.requested"):
             self.event("reset")
             await held.reset()
 
     async def reconcile(self) -> None:
         """Keep querying until a late submission arrives or uncertainty remains."""
-        if self.progress().reconcile() == "clean":
+        if self.progress().reconcile() is Action.CLEAN:
             self.record = dc.replace(self.record, cleaned=True)
             return
         while not (held := await self.acquire()):
-            if self.progress().absent() == "clean":
+            if self.progress().absent() is Action.CLEAN:
                 self.record = dc.replace(self.record, cleaned=True)
                 return
             await asyncio.sleep(0.05)
@@ -333,16 +326,20 @@ async def run_scoped(
 
     Raises
     ------
+    TypeError
+        A callback name is not supported by this library.
     OSError
         Initial evidence destination cannot be created or opened.
     asyncio.CancelledError
-        Caller cancellation, propagated after bounded settlement.
+        Caller cancellation, propagated after bounded settlement and attempted
+        receipt publication. Storage failure can prevent publication.
     """
     if callbacks.keys() - Callbacks.__annotations__.keys():
         message = "unknown scope callback"
         raise TypeError(message)
-    record = storage.prepare(attempt, policy)
-    run = _Run(attempt.directory / "scope.json", record, **callbacks)
+    ports = _Ports()
+    record = ports.prepare(attempt, policy)
+    run = _Run(attempt.directory / "scope.json", record, ports=ports, **callbacks)
     with operation_span(_LOG, "scope.run"), contextlib.ExitStack() as stack:
         run.capture = stack.enter_context(
             Path(record.capture).open("a", encoding="utf-8")
@@ -374,17 +371,18 @@ async def recover_scope(receipt: Path) -> ScopeEvidence:
     asyncio.CancelledError
         Caller cancellation after the recovery settlement.
     """
-    record = storage.load(receipt)
+    ports = _Ports()
+    record = ports.load(receipt)
     if record.cleaned:
         return record
-    run = _Run(receipt, record)
+    run = _Run(receipt, record, ports=ports)
     with operation_span(_LOG, "scope.recover"):
         return await _shield(run, _recover(run))
 
 
 async def _recover(run: _Run) -> ScopeEvidence:
     """Acquire authority inside the shield so interruption cannot abandon it."""
-    if run.progress().reconcile() == "acquire":
+    if run.progress().reconcile() is Action.ACQUIRE:
         try:
             async with asyncio.timeout(5):
                 run.bus = await run.ports.connect()

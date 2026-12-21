@@ -1,4 +1,9 @@
-"""Prototype a single-use Linux scope release channel."""
+"""Implement the helper's single-use consent channel.
+
+The reporter calls release to check the helper's credentials and membership
+before sending consent. The helper calls await_consent with its own deadline.
+Closing the write side makes every denial terminal for this helper instance.
+"""
 
 from __future__ import annotations
 

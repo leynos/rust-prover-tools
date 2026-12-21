@@ -57,7 +57,7 @@ def test_evidence_reason_roundtrip(tmp_path: Path) -> None:
     """Persist evidence intent independently of a prior manager runtime cause."""
     from rust_prover_tools.scopes import Cause, Primary, Stops, Verifier
 
-    record = lifecycle.storage.prepare(attempt(tmp_path), POLICY)
+    record = storage.prepare(attempt(tmp_path), POLICY)
     stops = Stops().observe(Request.EVIDENCE)
     outcome = dc.replace(record, stops=stops, cleaned=True, manager="success", status=0)
     path = tmp_path / "attempt/scope.json"
@@ -109,3 +109,56 @@ def test_priority(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str) -
     assert ("execution: PriorityDeniedError" in result.errors) == refused, (
         "priority diagnostic"
     )
+
+
+@pytest.mark.parametrize("sample", ["123", None])
+def test_controls_isolated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample: str | None
+) -> None:
+    """Read controller and optional memory evidence from disposable files only."""
+    from rust_prover_tools.scopes import manager
+
+    root = tmp_path / "cgroup"
+    group = root / "user" / "unit.scope"
+    group.mkdir(parents=True)
+    (group.parent / "cgroup.subtree_control").write_text("cpu memory pids")
+    if sample is not None:
+        (group / "memory.current").write_text(sample)
+    monkeypatch.setattr(manager, "_CGROUP_ROOT", root)
+    facts = manager.Snapshot(
+        "a", "active", "success", 1, 0, "/user/unit.scope", {}, "t"
+    )
+    assert manager.controls(facts) == (
+        {"cpu", "memory", "pids"},
+        123 if sample else None,
+    ), "controller or memory evidence changed"
+
+
+def test_prepare_inputs(tmp_path: Path) -> None:
+    """Persist deterministic clock, entropy and boot inputs before submission."""
+    inputs = storage._Inputs(
+        clock=lambda: 987000, identity=lambda n: "a" * n, boot=lambda: "boot"
+    )
+    row = storage.prepare(attempt(tmp_path), POLICY, _inputs=inputs)
+    assert (row.started_us, row.boot, row.unit, row.token) == (
+        987,
+        "boot",
+        "proof-" + "a" * 16 + ".scope",
+        "a" * 24,
+    ), "preparation ignored the private inputs"
+    assert storage.load(attempt(tmp_path).directory / "scope.json") == row, (
+        "identity was not durable"
+    )
+
+
+def test_priority_inputs() -> None:
+    """Reject insufficient process authority through the private priority seam."""
+    from rust_prover_tools.scopes import launcher
+
+    inputs = launcher._PriorityInputs(
+        current=lambda: 0, limit=lambda: 0, capable=lambda: False
+    )
+    with pytest.raises(launcher.PriorityDeniedError):
+        launcher._priority(dc.replace(POLICY, nice=-1), _inputs=inputs)
+    inputs.capable = lambda: True
+    launcher._priority(dc.replace(POLICY, nice=-1), _inputs=inputs)

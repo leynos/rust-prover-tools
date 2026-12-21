@@ -16,7 +16,10 @@ if typ.TYPE_CHECKING:
 
     from .policy import ScopePolicy
 
+from .decisions import ManagerResult
+
 _US_PER_PERCENT = 10_000
+_CGROUP_ROOT = Path("/sys/fs/cgroup")
 
 
 class Phase(enum.StrEnum):
@@ -51,6 +54,16 @@ class Snapshot:
     settings: dict[str, object]
     token: str
 
+    @property
+    def failed(self) -> bool:
+        """Classify the failed terminal phase while retaining its raw state."""
+        return self.state == "failed"
+
+    @property
+    def result_kind(self) -> ManagerResult:
+        """Classify the manager result without changing receipt evidence."""
+        return ManagerResult.from_raw(self.result or None)
+
 
 def controls(facts: Snapshot) -> tuple[set[str], int | None]:
     """Read delegation and memory for the scope.
@@ -73,7 +86,7 @@ def controls(facts: Snapshot) -> tuple[set[str], int | None]:
     ValueError
         The memory sample is malformed.
     """
-    group = Path("/sys/fs/cgroup") / facts.group.lstrip("/")
+    group = _CGROUP_ROOT / facts.group.lstrip("/")
     controllers = (
         (group.parent / "cgroup.subtree_control").read_text(encoding="utf-8").split()
     )
@@ -173,7 +186,29 @@ class Session:
     async def acquire(
         self, unit: str, token: str, invocation: str | None
     ) -> Held | None:
-        """Take the reference first so name reuse cannot race the identity read."""
+        """Acquire a reference before checking the unit's identity.
+
+        Parameters
+        ----------
+        unit : str
+            Unique systemd unit name to inspect.
+        token : str
+            Expected private description token.
+        invocation : str or None
+            Expected invocation ID when already recorded.
+
+        Returns
+        -------
+        Held or None
+            A handle bound to the verified unit, or None when the unit is absent.
+
+        Raises
+        ------
+        RuntimeError
+            The bus is closed, ownership is ambiguous or identity mismatches.
+        ConnectionError
+            The manager connection or unit lookup fails.
+        """
         async with self.lock:
             if await self.absent(unit):
                 return None
@@ -261,7 +296,13 @@ class Settings:
     policy: ScopePolicy
 
     def properties(self) -> dict[str, str]:
-        """Render systemd-run properties, leaving nice to the payload helper."""
+        """Render resource policy as systemd-run property strings.
+
+        Returns
+        -------
+        dict[str, str]
+            Requested systemd properties. Payload priority is applied separately.
+        """
         result = {
             "RuntimeMaxSec": f"{self.policy.runtime_us}us",
             "TimeoutStopSec": f"{self.policy.grace_us}us",
@@ -304,7 +345,20 @@ class Settings:
     def verify(
         self, settings: cabc.Mapping[str, object], controllers: cabc.Collection[str]
     ) -> None:
-        """Require delegation and exact unwrapped Scope values before consent."""
+        """Require delegated controllers and exact values before consent.
+
+        Parameters
+        ----------
+        settings : Mapping[str, object]
+            Unwrapped properties read from the selected scope.
+        controllers : Collection[str]
+            Controllers enabled for the scope's parent.
+
+        Raises
+        ------
+        ValueError
+            A requested controller is unavailable or a property differs.
+        """
         for key, setting in self._expected(controllers).items():
             actual = settings.get(key)
             if type(actual) is not type(setting) or actual != setting:

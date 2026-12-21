@@ -79,3 +79,50 @@ def test_authentication_eof(monkeypatch: pytest.MonkeyPatch) -> None:
         recv.assert_awaited_once()
 
     asyncio.run(probe())
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux-only D-Bus adapter")
+@pytest.mark.parametrize(
+    ("method", "error", "sender", "expected"),
+    [
+        ("GetUnit", "NoSuchUnit", ":1.5", None),
+        ("GetUnit", "AccessDenied", ":1.5", RuntimeError),
+        ("StopUnit", "NoSuchUnit", ":1.5", RuntimeError),
+        ("GetUnit", "NoSuchUnit", ":1.6", ConnectionError),
+    ],
+)
+def test_error_authority(
+    method: str, error: str, sender: str, expected: type[Exception] | None
+) -> None:
+    """Only the pinned manager can certify absence for a non-loading lookup."""
+    from dbus_next import MessageType
+
+    connection = bus.Bus(mock.Mock(), owner=":1.5")
+    reply = mock.Mock(
+        sender=sender,
+        message_type=MessageType.ERROR,
+        error_name="org.freedesktop.systemd1." + error,
+    )
+    if expected:
+        with pytest.raises(expected):
+            connection._decode(method, connection.owner, reply)
+    else:
+        assert connection._decode(method, connection.owner, reply) is None, (
+            "absence was not certified"
+        )
+
+
+def test_owner_loss() -> None:
+    """A changed owner permanently removes authority even if it returns."""
+    wire = mock.Mock()
+    connection = bus.Bus(wire, owner=":1.5")
+    connection.changed(
+        mock.Mock(
+            sender="org.freedesktop.DBus",
+            member="NameOwnerChanged",
+            body=["org.freedesktop.systemd1", ":1.5", ":1.6"],
+        )
+    )
+    with pytest.raises(ConnectionError):
+        asyncio.run(connection.send("StopUnit", "unit.scope"))
+    wire.call.assert_not_called()

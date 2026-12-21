@@ -76,7 +76,22 @@ class Stops:
         runtime: bool = False,
         oom: bool = False,
     ) -> Stops:
-        """Record one monitor turn with confirmed runtime expiry first."""
+        """Record a request and the first attributable stop cause.
+
+        Parameters
+        ----------
+        request : Request or None
+            Reporter request observed during this monitor turn.
+        runtime : bool
+            Whether the finite runtime expired.
+        oom : bool
+            Whether the manager reported an out-of-memory kill.
+
+        Returns
+        -------
+        Stops
+            Updated request and first cause, preserving earlier observations.
+        """
         event = Cause(request) if request is not None else None
         if runtime:
             event = Cause.RUNTIME
@@ -102,7 +117,13 @@ class Outcome:
 
     @property
     def passed(self) -> bool:
-        """Require positive agreement from every mandatory observation."""
+        """Whether every required proof and cleanup observation passed.
+
+        Returns
+        -------
+        bool
+            True when verifier, manager, launcher and cleanup evidence agree.
+        """
         return all((
             self.verifier is Verifier.PASS,
             ManagerResult.from_raw(self.manager) is ManagerResult.SUCCESS,
@@ -116,7 +137,13 @@ class Outcome:
 
     @property
     def infrastructure_failure(self) -> bool:
-        """Surface missing terminal evidence even alongside a proof failure."""
+        """Whether manager, launcher or evidence collection is incomplete.
+
+        Returns
+        -------
+        bool
+            True when a required infrastructure observation is missing or failed.
+        """
         unattributed = (
             ManagerResult.from_raw(self.manager) is not ManagerResult.SUCCESS
             and self.stops.cause is None
@@ -133,7 +160,13 @@ class Outcome:
 
     @property
     def primary(self) -> Primary | None:
-        """Preserve verifier failure ahead of secondary diagnostics."""
+        """The highest-priority outcome classification, when one exists.
+
+        Returns
+        -------
+        Primary or None
+            Primary failure cause, or None when the outcome passed.
+        """
         if self.passed:
             return None
         if self.verifier is Verifier.FAIL:
@@ -148,6 +181,20 @@ class Outcome:
         )
 
 
+class Action(enum.StrEnum):
+    """Closed set of effects the lifecycle policy may request."""
+
+    SUBMIT = "submit"
+    ABORT = "abort"
+    ACQUIRE = "acquire"
+    CLEAN = "clean"
+    WAIT = "wait"
+    STOP = "stop"
+    RESET = "reset"
+    RETAIN = "retain"
+    RELEASE = "release"
+
+
 @dc.dataclass(frozen=True, kw_only=True)
 class Progress:
     """Emit lifecycle actions from receipt knowledge and one observed event."""
@@ -156,25 +203,74 @@ class Progress:
     known: bool = False
     diagnostic: bool = False
 
-    def launch(self, *, published: bool) -> str:
-        """Permit scheduling only after successful intent publication."""
-        return "submit" if self.submitted and published else "abort"
+    def launch(self, *, published: bool) -> Action:
+        """Choose whether launch may follow durable intent publication.
 
-    def reconcile(self) -> str:
-        """Require a fresh hold for every potentially submitted attempt."""
-        return "acquire" if self.submitted else "clean"
+        Parameters
+        ----------
+        published : bool
+            Whether the pre-launch receipt was durably written.
 
-    def absent(self) -> str:
-        """Before the first confirmed incarnation creation may still be late."""
-        return "clean" if self.known else "wait"
+        Returns
+        -------
+        str
+            ``Action.SUBMIT`` when scheduling is authorized, otherwise ``Action.ABORT``.
+        """
+        return Action.SUBMIT if self.submitted and published else Action.ABORT
+
+    def reconcile(self) -> Action:
+        """Choose whether reconciliation must acquire the manager unit.
+
+        Returns
+        -------
+        str
+            ``Action.ACQUIRE`` for a submitted attempt, otherwise ``Action.CLEAN``.
+        """
+        return Action.ACQUIRE if self.submitted else Action.CLEAN
+
+    def absent(self) -> Action:
+        """Choose whether absence is final or submission may still be late.
+
+        Returns
+        -------
+        str
+            ``Action.CLEAN`` after a known incarnation, otherwise ``Action.WAIT``.
+        """
+        return Action.CLEAN if self.known else Action.WAIT
 
     @staticmethod
-    def active(*, stopping: bool, requested: bool) -> str:
-        """Only emit a first stop in a held active phase."""
-        return "stop" if stopping and not requested else "wait"
+    def active(*, stopping: bool, requested: bool) -> Action:
+        """Choose whether to issue the first stop for an active unit.
 
-    def terminal(self, *, failed: bool, published: bool) -> str:
-        """Preserve diagnostic failure until its evidence is durable."""
+        Parameters
+        ----------
+        stopping : bool
+            Whether cleanup or cancellation requests a stop.
+        requested : bool
+            Whether a stop has already been requested.
+
+        Returns
+        -------
+        str
+            ``Action.STOP`` for a first requested stop, otherwise ``Action.WAIT``.
+        """
+        return Action.STOP if stopping and not requested else Action.WAIT
+
+    def terminal(self, *, failed: bool, published: bool) -> Action:
+        """Choose whether to reset a published diagnostic failure.
+
+        Parameters
+        ----------
+        failed : bool
+            Whether the manager reports a failed unit.
+        published : bool
+            Whether terminal evidence is durable.
+
+        Returns
+        -------
+        str
+            ``Action.RESET``, ``Action.RETAIN`` or ``Action.RELEASE`` based on evidence.
+        """
         if self.diagnostic and failed:
-            return "reset" if published else "retain"
-        return "release"
+            return Action.RESET if published else Action.RETAIN
+        return Action.RELEASE
