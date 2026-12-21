@@ -96,6 +96,7 @@ extend-ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"tests/scopes/model_history.py" = ["assert"]
 "**/__init__.py" = ["non-empty-init-module"]
 "rust_prover_tools/cli.py" = ["too-many-parameters", "too-many-positional-parameters"]
 "rust_prover_tools/kani_harness_cli.py" = ["too-many-parameters", "too-many-positional-parameters"]
@@ -319,6 +320,7 @@ enable = [
 ]
 
 [tool.pytest.ini_options]
+python_files = ["test_*.py", "*_test.py", "model_history.py"]
 # Tests automatically killed after seconds elapsed
 timeout = 30
 

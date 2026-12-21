@@ -1,5 +1,7 @@
 """Exhaust the scope decision table independently of the manager adapter."""
 
+from __future__ import annotations
+
 import itertools
 
 import pytest

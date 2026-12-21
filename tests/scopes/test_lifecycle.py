@@ -1,0 +1,272 @@
+"""Drive the real coordinator with scripted manager and launcher ports."""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses as dc
+import typing as typ
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from rust_prover_tools.scopes import (
+    ScopeAttempt,
+    ScopePolicy,
+    lifecycle,
+    manager,
+    recover_scope,
+    run_scoped,
+    storage,
+)
+from rust_prover_tools.supervision.launch_command import LaunchCommand
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
+    from rust_prover_tools.supervision.models import OutputLine
+
+
+class OpenOptions(typ.TypedDict, total=False):
+    """Forward optional Path.open arguments without widening the stream type."""
+
+    encoding: str | None
+    errors: str | None
+    newline: str | None
+    buffering: int
+
+
+POLICY = ScopePolicy(1000000, 100000)
+
+
+def attempt(path: Path) -> ScopeAttempt:
+    """Use a private per-attempt directory."""
+    return ScopeAttempt("batch", 1, LaunchCommand(("true",)), path / "attempt")
+
+
+def test_cancel_before_submission(tmp_path: Path) -> None:
+    """A pre-existing cancellation must prevent submission."""
+    item = attempt(tmp_path)
+    result = asyncio.run(run_scoped(item, POLICY, cancellation=lambda: True))
+    assert result.cleaned
+    assert result.interrupted
+    assert not result.submitted
+    assert asyncio.run(recover_scope(item.directory / "scope.json")) == result
+
+
+def test_no_overwrite(tmp_path: Path) -> None:
+    """Never reuse an evidence destination."""
+    item = attempt(tmp_path)
+    item.directory.mkdir()
+    with pytest.raises(FileExistsError):
+        asyncio.run(run_scoped(item, POLICY))
+
+
+@dc.dataclass
+class Script:
+    """Drive the production reference checks against a controllable wire."""
+
+    event: str
+    task: asyncio.Task[int] = dc.field(init=False)
+    calls: list[str] = dc.field(default_factory=list)
+    gate: asyncio.Event = dc.field(default_factory=asyncio.Event)
+    proceed: asyncio.Event = dc.field(default_factory=asyncio.Event)
+    done: asyncio.Event = dc.field(default_factory=asyncio.Event)
+    identity: tuple[str, str] = ("", "")
+    state: str = "active"
+    callback: cabc.Callable[[OutputLine], None] | None = None
+
+    async def lookup(self, unit: str) -> str | None:
+        """Make the first query after a lost reply inconclusive."""
+        self.calls.append("lookup")
+        if self.event == "recover":
+            self.gate.set()
+            await self.proceed.wait()
+        if self.event == "late" and self.calls.count("lookup") == 1:
+            return None
+        return None if "UnrefUnit" in self.calls else unit
+
+    async def inspect(self, unit: str) -> manager.Snapshot:
+        """Read the identity that was persisted before submission."""
+        assert unit == self.identity[0]
+        settings = {
+            "RuntimeMaxUSec": POLICY.runtime_us,
+            "TimeoutStopUSec": POLICY.grace_us,
+            "OOMPolicy": "kill",
+        }
+        return manager.Snapshot(
+            "inv", self.state, "success", 1, 2, "/owned", settings, self.identity[1]
+        )
+
+    async def send(self, method: str, unit: str) -> None:
+        """Stop the launch only when explicitly requested."""
+        assert unit == self.identity[0]
+        self.calls.append(method)
+        if method == "StopUnit":
+            self.state = "inactive"
+            self.done.set()
+        if method == "ResetFailedUnit":
+            raise OSError
+
+    def close(self) -> None:
+        """Record both port closures."""
+        self.calls.append("close")
+
+    async def peer(self) -> int:
+        """Pause inside the handshake or lose the launch acknowledgement."""
+        if self.event == "late":
+            raise ConnectionError
+        if self.event == "during":
+            self.gate.set()
+            await self.proceed.wait()
+        return 42
+
+    def release(self, group: str) -> None:
+        """Model a released helper without opening a socket."""
+        assert group == "/owned"
+        self.calls.append("release")
+        self.gate.set()
+        if self.event == "reset":
+            self.state = "failed"
+            self.done.set()
+        if self.event in {"capture", "observer"}:
+            assert self.callback is not None, "launcher must install its output hook"
+            self.callback(mock.Mock(stream="stdout", text="observed"))
+
+    async def wait(self) -> int:
+        """Keep the caller alive until the exact stop arrives."""
+        await self.done.wait()
+        return 7
+
+
+def install(monkeypatch: pytest.MonkeyPatch, event: str) -> Script:
+    """Replace the environment-facing ports before any manager connection."""
+    script = Script(event)
+
+    def launch(
+        item: ScopeAttempt,
+        _policy: ScopePolicy,
+        *,
+        identity: tuple[str, str],
+        on_line: cabc.Callable[[OutputLine], None],
+    ) -> Script:
+        """Assert the identity is already recoverable before starting."""
+        evidence = storage.load(item.directory / "scope.json")
+        script.identity = identity
+        assert script.identity == (evidence.unit, evidence.token)
+        script.callback = on_line
+        script.task = asyncio.create_task(script.wait())
+        return script
+
+    connect = mock.AsyncMock(side_effect=lambda: manager.Session(script))
+    monkeypatch.setattr(manager, "connect", connect)
+    monkeypatch.setattr(lifecycle.launcher, "start", launch)
+    monkeypatch.setattr(lifecycle, "_controls", lambda _: (set(), 1))
+    return script
+
+
+@pytest.mark.parametrize("event", ["during", "after"])
+def test_repeat_cancel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str
+) -> None:
+    """Caller cancellation is propagated only after owned settlement."""
+    script = install(monkeypatch, event)
+    item = attempt(tmp_path)
+
+    async def interrupt() -> None:
+        """Synchronize cancellation to a precise release boundary."""
+        async with asyncio.timeout(3):
+            task = asyncio.create_task(run_scoped(item, POLICY))
+            await script.gate.wait()
+            for _ in range(2):
+                task.cancel()
+                await asyncio.sleep(0)
+            script.proceed.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    asyncio.run(interrupt())
+    record = storage.load(item.directory / "scope.json")
+    assert record.cleaned
+    assert record.interrupted
+    assert script.calls.count("StopUnit") == 1
+    assert ("release" in script.calls) == (event == "after")
+
+
+@pytest.mark.parametrize("event", ["late", "observer", "capture"])
+def test_fault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str) -> None:
+    """Lost submission and live output failures must still stop and reap."""
+    script = install(monkeypatch, event)
+    observer = mock.Mock()
+    if event == "observer":
+        observer.line.side_effect = ValueError
+    if event == "capture":
+        original = Path.open
+
+        def opening(
+            path: Path, mode: str = "r", **kwargs: typ.Unpack[OpenOptions]
+        ) -> typ.IO[str] | typ.IO[bytes]:
+            """Break only the live capture write."""
+            if mode != "a":
+                return original(path, mode, **kwargs)
+            stream = mock.MagicMock()
+            stream.__enter__.return_value.write.side_effect = OSError
+            return stream
+
+        monkeypatch.setattr(Path, "open", opening)
+    record = asyncio.run(run_scoped(attempt(tmp_path), POLICY, observer=observer))
+    assert record.errors, "the failed operation must be recorded"
+    assert record.status == 7, "preserve caller status across cleanup failures"
+    assert record.cleaned
+    assert script.calls.count("StopUnit") == 1
+    if event == "late":
+        assert "release" not in script.calls
+        assert script.calls.index("RefUnit") >= 2
+
+
+def test_reset_and_stale_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Harvest before failed reset and avoid stopping a replacement."""
+    script = install(monkeypatch, "reset")
+    item = dc.replace(attempt(tmp_path), diagnostic=True)
+    record = asyncio.run(run_scoped(item, POLICY))
+    assert record.errors, "the failed operation must be recorded"
+    assert record.status == 7, "preserve caller status across cleanup failures"
+    assert script.calls.index("ResetFailedUnit") < script.calls.index("UnrefUnit")
+    path = item.directory / "scope.json"
+    storage.publish(path, dc.replace(record, cleaned=False))
+    script.identity = (record.unit, "replacement")
+    script.calls.clear()
+    recovered = asyncio.run(recover_scope(path))
+    assert not recovered.cleaned
+    assert "StopUnit" not in script.calls
+    assert "ResetFailedUnit" not in script.calls
+
+
+def test_cancel_recovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Finish the matching active scope before propagating caller cancellation."""
+    script = install(monkeypatch, "recover")
+    item = attempt(tmp_path)
+    record = asyncio.run(run_scoped(item, POLICY, cancellation=lambda: True))
+    path = item.directory / "scope.json"
+    storage.publish(
+        path, dc.replace(record, cleaned=False, submitted=True, interrupted=False)
+    )
+    script.identity = (record.unit, record.token)
+
+    async def interrupt() -> None:
+        """Cancel while the manager is still resolving the original unit."""
+        async with asyncio.timeout(3):
+            task = asyncio.create_task(recover_scope(path))
+            await script.gate.wait()
+            task.cancel()
+            await asyncio.sleep(0)
+            script.proceed.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert storage.load(path).cleaned, "cleanup must precede propagation"
+
+    asyncio.run(interrupt())
+    assert script.calls.count("StopUnit") == 1, "stop the matched active unit once"
+    assert script.calls.count("UnrefUnit") == 1, "drop the reference on cancellation"
