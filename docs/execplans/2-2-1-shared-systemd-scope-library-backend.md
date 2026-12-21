@@ -1,6 +1,6 @@
 # Deliver the shared systemd scope library backend (2.2.1)
 
-Status: BLOCKED (approved 21 December 2026, pending EP-M0 prerequisites)
+Status: APPROVED (EP-M0 in progress)
 
 ## Purpose / big picture
 
@@ -181,14 +181,12 @@ hold even on a live bus. Never automatically replay a destructive request.
 python3 scripts/uv_gate.py run -- pytest -q tests/scopes/test_barrier.py
 ```
 
-On an owner-approved disposable Linux host with systemd 254 or later, reachable
-user manager, unified control groups, journal access, and delegated requested
-controllers, the owner runs the following separately.
+Use only the disposable rootless Podman fixture with its own systemd 254+ user
+manager, bus, journal and delegated controllers. Never exercise the production
+manager or change host configuration.
 
 ```bash
-systemd-run --version
-systemctl --user show-environment >/dev/null
-python3 scripts/uv_gate.py run -- python -m pytest -q tests/scopes/host_probe.py -k retention
+make test-scope-retention
 ```
 
 Require two executed retention cases. Run a short success and a deadline stop
@@ -313,7 +311,7 @@ default-route tests green without a user manager.
 The owner repeats EP-M0 against production and runs the library smoke test.
 
 ```bash
-python3 scripts/uv_gate.py run -- python -m pytest -q tests/scopes/host_probe.py -k library
+make test-scope-library
 ```
 
 Require real short success, exit seven with retained caller status, and
@@ -474,12 +472,19 @@ host receipt and cannot qualify by simulation.
 - [x] 2026-12-19 UTC. Confirmed branch, upstream task state, and design seams.
 - [x] 2026-12-19 UTC. Drafted and reviewed the library contract.
 - [x] 2026-12-21 UTC. Owner approved implementation.
-- [ ] EP-M0 demonstrate reference retention.
+- [x] 2026-12-21 UTC. EP-M0 demonstrate reference retention.
 - [ ] EP-M1 validate policy and decisions.
 - [ ] EP-M2 establish ownership and bounded settlement.
 - [ ] EP-M3 deliver evidence, documentation, and library smoke receipts.
 
 ## Surprises & discoveries
+
+Early container exec could leave the root subtree without controllers. Allow
+PID 1 to settle and require effective limits on the reporter. The manager
+exposes ControlGroup on Scope. Rocky reports a collision as already loaded. The
+first probe checked the wrong interface and the next expected different
+wording. Neither disproved retention. Use GetNameOwner directly because
+credential inspection raced bus registration. Stock PAM worked unchanged.
 
 CodeGraph semantic queries succeeded, but the workspace reindex timed out after
 300 seconds. Reconfirm symbols against the implementation revision before
@@ -490,6 +495,15 @@ records invocation timing. Preserve it separately from scope timestamps. Five
 requested documents are absent as recorded above.
 
 ## Decision log
+
+On 21 December 2026 the owner approved Linux-only dbus-next 0.2.3 (MIT) and the
+lock update. Use lazy imports. Replace the disposable host with an isolated
+Rocky 10 rootless Podman boot for EP-M0 and EP-M3. Follow guildmaster-rpm at
+`d0751f680044d7dd25641df17878b12cde40ea25` for lifecycle and df12-ansible at
+`ae9f0b2847d33c96713b28cfe7338335e89a0825` for user manager bootstrap. Run the
+reporter in a sibling user service. Missing delegation fails the fixture. A
+failed retention premise still stops work. Keep all budgets and later
+acceptance boundaries unchanged.
 
 On 19 December 2026 the lifecycle review identified a stale manager and an
 unverified helper as separate risks. Require both owner continuity and
@@ -502,11 +516,19 @@ owner approved these decisions on 21 December 2026.
 EP-M0 began on 21 December 2026. The barrier test first failed to import the
 missing prototype. All eight scripted cases then passed. An isolated Python
 3.14 client using dbus-next 0.2.3 (MIT) observed both reference methods on
-systemd 257. This does not demonstrate retention. Await owner agreement on the
-Linux dependency and lock change and designation of a disposable host for the
-two retention cases. A different client requires renewed review. No host
-qualification or library outcome is claimed. Record actual evidence and
-deviations here after each approved milestone.
+systemd 257. This does not demonstrate retention. The locked environment
+installed on Python 3.14.7. The explicit Podman target passed both cases on
+Rocky systemd 257-33, Python 3.14.8 and dbus-next 0.2.3. Fixture image ID was
+`sha256:01df0504be4d4335d71a3d56ee3785c240212a266902c08904e58e022943b3e4`. The
+reporter ran under `user@1000.service` in app.slice with CPU quota
+100000/100000, memory 1073741824 bytes and 128 tasks. Manager `:1.1` retained
+invocation `d5879a87c07e44a79b0da65b67be7626` for success (launcher 0, active
+6324922094357 to inactive 6324922210097 microseconds) and
+`e7ba2bf1a9a444ea92cd974f2e9107bc` for timeout (launcher -15, 6324922434271 to
+6324925574461). Both rejected collisions with exit 1, preserved identity,
+unloaded after unref and allowed fresh unreferenced replacements that also
+unloaded. The run log is `/tmp/319real8`. No production manager was used for
+these tests.
 
 ## Revision note
 
