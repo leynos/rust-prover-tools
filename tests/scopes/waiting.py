@@ -1,8 +1,12 @@
 """Wait for reporter consent before running the fixture workload.
 
+Run ``python -m tests.scopes.waiting ADDRESS OUTCOME`` inside the fixture.
+ADDRESS is the reporter's Unix socket path. After consent, ``success`` exits
+immediately and ``timeout`` sleeps for 20 seconds to exercise the deadline.
+
 The helper connects to the private Unix channel and exits with status 77 when
-the reporter denies consent or the bounded handshake expires. After release it
-prints a marker and may sleep to exercise scope retention.
+the reporter denies consent or the bounded handshake expires. It prints a release
+marker only after receiving consent.
 """
 
 import socket

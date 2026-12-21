@@ -362,12 +362,15 @@ async def recover_scope(receipt: Path) -> ScopeEvidence:
     Returns
     -------
     ScopeEvidence
-        Reconciled observations or an explicitly unresolved attempt.
+        The loaded record unchanged if cleanup is already confirmed. Otherwise,
+        reconciled observations or an explicitly unresolved attempt.
 
     Raises
     ------
     OSError, ValueError
         The receipt is unreadable or has an invalid schema.
+    KeyError, TypeError
+        A required field is missing or the receipt shape is incompatible.
     asyncio.CancelledError
         Caller cancellation after the recovery settlement.
     """

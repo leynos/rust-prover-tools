@@ -102,7 +102,27 @@ class Stops:
 
 @dc.dataclass(frozen=True, slots=True)
 class Outcome:
-    """Keep the caller's exit or signal independent of both terminal verdicts."""
+    """Keep the caller's exit or signal independent of both terminal verdicts.
+
+    Parameters
+    ----------
+    verifier : Verifier or None
+        Classified proof verdict, or None when unavailable.
+    manager : str or None
+        Raw systemd result, or None when unobserved.
+    status : int or None
+        Caller exit or signal status, or None when unavailable.
+    cleaned : bool
+        Whether cleanup was confirmed. Required keyword argument.
+    stops : Stops, optional
+        Stop observations, defaulting to an empty Stops record.
+    interrupted : bool, default False
+        Whether the reporter was interrupted.
+    setup_failed : bool, default False
+        Whether attempt setup failed.
+    evidence_failed : bool, default False
+        Whether evidence collection or publication failed.
+    """
 
     verifier: Verifier | None
     # Keep the raw systemd Result, including values introduced by newer managers.
@@ -197,7 +217,17 @@ class Action(enum.StrEnum):
 
 @dc.dataclass(frozen=True, kw_only=True)
 class Progress:
-    """Emit lifecycle actions from receipt knowledge and one observed event."""
+    """Emit lifecycle actions from receipt knowledge and one observed event.
+
+    Parameters
+    ----------
+    submitted : bool, default False
+        Whether launch intent allows for a submitted scope.
+    known : bool, default False
+        Whether the receipt identifies a particular invocation.
+    diagnostic : bool, default False
+        Whether to retain failed state until evidence is published.
+    """
 
     submitted: bool = False
     known: bool = False
@@ -213,7 +243,7 @@ class Progress:
 
         Returns
         -------
-        str
+        Action
             ``Action.SUBMIT`` when scheduling is authorized, otherwise ``Action.ABORT``.
         """
         return Action.SUBMIT if self.submitted and published else Action.ABORT
@@ -223,7 +253,7 @@ class Progress:
 
         Returns
         -------
-        str
+        Action
             ``Action.ACQUIRE`` for a submitted attempt, otherwise ``Action.CLEAN``.
         """
         return Action.ACQUIRE if self.submitted else Action.CLEAN
@@ -233,7 +263,7 @@ class Progress:
 
         Returns
         -------
-        str
+        Action
             ``Action.CLEAN`` after a known incarnation, otherwise ``Action.WAIT``.
         """
         return Action.CLEAN if self.known else Action.WAIT
@@ -251,7 +281,7 @@ class Progress:
 
         Returns
         -------
-        str
+        Action
             ``Action.STOP`` for a first requested stop, otherwise ``Action.WAIT``.
         """
         return Action.STOP if stopping and not requested else Action.WAIT
@@ -268,7 +298,7 @@ class Progress:
 
         Returns
         -------
-        str
+        Action
             ``Action.RESET``, ``Action.RETAIN`` or ``Action.RELEASE`` based on evidence.
         """
         if self.diagnostic and failed:
