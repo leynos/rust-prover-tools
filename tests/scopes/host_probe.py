@@ -43,13 +43,29 @@ def require_fixture() -> None:
 
 @pytest.mark.parametrize("outcome", ["success", "timeout"])
 def test_retention(tmp_path: Path, outcome: str) -> None:
-    """Observe terminal evidence, collision, collection and deliberate reuse."""
+    """Observe terminal evidence, collision, collection and deliberate reuse.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Isolated receipt directory.
+    outcome : str
+        Expected manager result.
+    """
     asyncio.run(exercise(tmp_path, outcome))
 
 
 @pytest.mark.parametrize("case", ["success", "seven", "cancel", "deadline"])
 def test_library(tmp_path: Path, case: str) -> None:
-    """Run the installed interpreter and read back durable outcomes."""
+    """Run the installed interpreter and read back durable outcomes.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Isolated receipt directory.
+    case : str
+        Payload and stop scenario.
+    """
     asyncio.run(_smoke(tmp_path, case))
 
 

@@ -8,6 +8,14 @@ A caller that keeps the Kani 0.67.0 pin and does not adopt the new analysis
 commands needs no Kani edit. Readers new to the tool should start with the
 [users' guide](users-guide.md).
 
+## Scoped proof library
+
+Python callers can opt into `rust_prover_tools.scopes` on Linux with systemd
+254 or later. This additive API leaves the default process-group route, CLI,
+and existing Kani and Verus commands unchanged. No migration is required. See
+the [scoped proof library](users-guide.md#scoped-proof-library) for the
+invocation and recovery examples.
+
 ## What changed
 
 `prover-tools kani install` now selects a qualified prebuilt Kani release for

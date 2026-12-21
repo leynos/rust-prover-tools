@@ -8,6 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from rust_prover_tools.scopes.manager import Settings
 from rust_prover_tools.scopes.policy import ScopePolicy
 
 LIMIT = 2**64 - 1
@@ -36,12 +37,12 @@ SETTINGS = {
 
 def test_selection() -> None:
     """Optional properties are absent unless requested, including zero swap."""
-    assert DEFAULT.properties() == {
+    assert Settings(DEFAULT).properties() == {
         "RuntimeMaxSec": "5000000us",
         "TimeoutStopSec": "200000us",
         "OOMPolicy": "kill",
     }
-    assert FULL.properties() == DEFAULT.properties() | {
+    assert Settings(FULL).properties() == Settings(DEFAULT).properties() | {
         "CPUQuota": "150%",
         "MemoryMax": "4096",
         "MemorySwapMax": "0",
@@ -49,8 +50,8 @@ def test_selection() -> None:
         "IOWeight": "100",
     }
     assert FULL.nice == 3
-    FULL.verify(SETTINGS, CONTROLLERS)
-    DEFAULT.verify(SETTINGS, set())
+    Settings(FULL).verify(SETTINGS, CONTROLLERS)
+    Settings(DEFAULT).verify(SETTINGS, set())
 
 
 @pytest.mark.parametrize("key", SETTINGS)
@@ -59,14 +60,14 @@ def test_effective_setting_required(key: str) -> None:
     for replacement in ({}, {key: "unsupported"}):
         actual = {k: v for k, v in SETTINGS.items() if k != key}
         with pytest.raises(ValueError, match=key):
-            FULL.verify(actual | replacement, CONTROLLERS)
+            Settings(FULL).verify(actual | replacement, CONTROLLERS)
 
 
 @pytest.mark.parametrize("controller", sorted(CONTROLLERS))
 def test_delegation_required(controller: str) -> None:
     """A property readback alone cannot demonstrate delegation."""
     with pytest.raises(ValueError, match=controller):
-        FULL.verify(SETTINGS, CONTROLLERS - {controller})
+        Settings(FULL).verify(SETTINGS, CONTROLLERS - {controller})
 
 
 @pytest.mark.parametrize(
@@ -115,3 +116,18 @@ def test_stop_clock(offset: int, grace: int) -> None:
         for tick in (-1, 0, 1):
             now = start + grace + tick
             assert (now >= boundary) == (tick >= 0)
+
+
+@pytest.mark.parametrize("value", [True, 1.0, "1"])
+def test_adapter_exact_type(value: object) -> None:
+    """Values equal to an integer cannot substitute another D-Bus type.
+
+    Parameters
+    ----------
+    value : object
+        Non-integer representation of the effective TasksMax setting.
+    """
+    with pytest.raises(ValueError, match="TasksMax"):
+        Settings(dc.replace(FULL, tasks=1)).verify(
+            SETTINGS | {"TasksMax": value}, CONTROLLERS
+        )

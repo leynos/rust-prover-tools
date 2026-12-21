@@ -1,4 +1,7 @@
-"""Opt-in resource containment for one proof invocation."""
+"""Expose policy, evidence and asynchronous lifecycle entry points to callers.
+
+The lifecycle coordinates manager authority, the launcher and durable storage.
+"""
 
 from .decisions import Cause, Outcome, Primary, Request, Stops, Verifier
 from .lifecycle import recover_scope, run_scoped

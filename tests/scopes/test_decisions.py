@@ -37,21 +37,25 @@ def test_outcome(
     stops = Stops().observe(runtime=stopped)
     result = Outcome(verifier, manager, status, cleaned=cleaned, stops=stops)
     row = (verifier, manager, cleaned, stopped, status)
-    assert result.passed == (row == ("pass", "success", True, False, 0))
+    eligible = row == ("pass", "success", True, False, 0)
+    assert result.passed == eligible, f"unexpected pass classification for {row}"
+    missing = manager is None or status is None or not cleaned
+    unexplained = manager != "success" or (
+        not eligible and verifier is not Verifier.FAIL
+    )
+    infrastructure = missing or (not stopped and unexplained)
+    assert result.infrastructure_failure == infrastructure, f"wrong diagnosis for {row}"
+    if eligible:
+        assert result.primary is None, f"passing row has primary cause: {row}"
+    if stopped and verifier is not Verifier.FAIL:
+        assert result.primary is Primary.RUNTIME, f"stopped row primary for {row}"
     assert (result.verifier, result.manager, result.status) == (
         verifier,
         manager,
         status,
-    )
-    if any((
-        status is None,
-        manager is None,
-        not cleaned,
-        not stopped and manager != "success",
-    )):
-        assert result.infrastructure_failure
+    ), f"outcome overwrote independent input for {row}"
     if verifier is Verifier.FAIL:
-        assert result.primary is Primary.VERIFIER
+        assert result.primary is Primary.VERIFIER, f"lost verifier failure for {row}"
 
 
 @pytest.mark.parametrize("veto", ["interrupted", "setup_failed", "evidence_failed"])
@@ -80,7 +84,7 @@ def test_verifier_primary() -> None:
     """Retain the proof failure through missing output and cleanup failure."""
     result = Outcome(Verifier.FAIL, None, 7, cleaned=False, evidence_failed=True)
     assert result.primary is Primary.VERIFIER
-    assert result.infrastructure_failure
+    assert result.infrastructure_failure, "missing evidence must fail infrastructure"
 
 
 def test_stop_order() -> None:
@@ -122,7 +126,7 @@ def test_unknown_manager_result() -> None:
     result = Outcome(Verifier.FAIL, raw, 0, cleaned=True)
     assert result.manager == raw
     assert result.primary is Primary.VERIFIER
-    assert result.infrastructure_failure
+    assert result.infrastructure_failure, "missing evidence must fail infrastructure"
 
 
 @pytest.mark.parametrize("failure", ["none", "setup", "evidence"])

@@ -1,12 +1,19 @@
-"""Translate pinned systemd user bus messages into scope observations."""
+"""Implement the manager wire protocol using a pinned dbus-next connection.
+
+Manager sessions consume decoded observations and retain mutation authority.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import dataclasses as dc
+import logging
 import os
 import socket
 import typing as typ
+from pathlib import Path
+
+from rust_prover_tools.observability import log_event
 
 from .manager import Snapshot
 
@@ -22,6 +29,7 @@ _SERVICE = "org.freedesktop.systemd1"
 
 def _invalid() -> typ.Never:
     """Reject ambiguous replies and owner changes."""
+    log_event(logging.getLogger(__name__), "scope.bus", state="invalid")
     message = "invalid systemd bus reply or lost manager ownership"
     raise ConnectionError(message)
 
@@ -50,6 +58,7 @@ class Bus:
             _BUS,
             "NameOwnerChanged",
         ) and message.body[:1] == [_SERVICE]:
+            log_event(logging.getLogger(__name__), "scope.bus", state="owner-change")
             self.lost = True
 
     def close(self) -> None:
@@ -111,6 +120,7 @@ class Bus:
     async def _check(self) -> None:
         """Do not trust the previous owner merely because it still replies."""
         if await self._call("GetNameOwner", _SERVICE) != self.owner:
+            log_event(logging.getLogger(__name__), "scope.bus", state="owner-change")
             self.lost = True
             _invalid()
 
@@ -195,9 +205,7 @@ async def open_wire() -> Bus:
                 self._sock.close()
                 raise
 
-    address = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
-    if not address:
-        address = "unix:path=" + os.environ["XDG_RUNTIME_DIR"] + "/bus"
+    address = _address()
     async with asyncio.timeout(_CONNECT_SECONDS):
         connection = AsyncSocketBus(bus_address=address)
         await connection.establish()
@@ -208,3 +216,15 @@ async def open_wire() -> Bus:
             wire.close()
             raise
         return wire
+
+
+def _address() -> str:
+    """Resolve the selected user bus without consulting a host bus."""
+    address = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    if not address:
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        if not runtime:
+            message = "user bus address and runtime directory are unavailable"
+            raise ConnectionError(message)
+        address = "unix:path=" + str(Path(runtime) / "bus")
+    return address

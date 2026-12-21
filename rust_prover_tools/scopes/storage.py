@@ -1,14 +1,26 @@
-"""Commit a private scope receipt without truncating the previous generation."""
+"""Publish private receipts atomically and retain capture failures as evidence.
+
+The lifecycle uses exclusive dispatch markers to avoid destructive replay.
+"""
 
 from __future__ import annotations
 
 import dataclasses as dc
 import json
+import logging
 import os
 import secrets
 import tempfile
 import time
+import typing as typ
 from pathlib import Path
+
+if typ.TYPE_CHECKING:
+    import contextlib
+
+    from rust_prover_tools.supervision.models import OutputLine
+
+from rust_prover_tools.observability import log_event
 
 from .decisions import Cause, Request, Stops, Verifier
 from .models import ScopeAttempt, ScopeEvidence
@@ -185,3 +197,50 @@ def reserve(path: Path, operation: str) -> bool:
         return False
     sync_directory(marker.parent)
     return True
+
+
+@dc.dataclass
+class _Receipt:
+    """Bind the receipt path, live record and optional capture stream."""
+
+    path: Path
+    record: ScopeEvidence
+    capture: typ.TextIO | None = dc.field(default=None, init=False)
+
+    def error(self, stage: str, exc: BaseException) -> None:
+        """Log only the stage and exception class to protect payloads."""
+        log_event(
+            logging.getLogger(__name__),
+            "scope.error",
+            stage=stage,
+            category=type(exc).__name__,
+        )
+        issue = f"{stage}: {type(exc).__name__}"
+        if issue not in self.record.errors:
+            self.record = dc.replace(self.record, errors=(*self.record.errors, issue))
+
+    def save(self) -> bool:
+        """Record OSError and return False to veto consent if publication fails."""
+        try:
+            publish(self.path, self.record)
+        except OSError as exc:
+            self.error("receipt", exc)
+            return False
+        return True
+
+    def close_capture(self, stack: contextlib.ExitStack) -> None:
+        """Close the capture stack without masking pending cancellation."""
+        try:
+            stack.close()
+        except OSError as exc:
+            self.error("capture close", exc)
+            self.save()
+
+    def write_capture(self, line: OutputLine) -> None:
+        """Write and flush one tagged output line independently of observers."""
+        if self.capture:
+            try:
+                self.capture.write(f"{line.stream} {line.text}\n")
+                self.capture.flush()
+            except OSError as exc:
+                self.error("capture", exc)

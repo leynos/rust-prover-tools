@@ -1,11 +1,41 @@
-"""Restrict mutating operations to a verified, connection-bound reference."""
+"""Bind mutations to a held identity on one pinned manager connection.
+
+Translate policy units and effective settings at the lifecycle adapter boundary.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import dataclasses as dc
+import enum
 import typing as typ
 from pathlib import Path
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
+    from .policy import ScopePolicy
+
+_US_PER_PERCENT = 10_000
+
+
+class Phase(enum.StrEnum):
+    """Domain phases used by the coordinator after adapter decoding."""
+
+    LIVE = "live"
+    STOPPING = "stopping"
+    TERMINAL = "terminal"
+    UNKNOWN = "unknown"
+
+
+def phase(state: str) -> Phase:
+    """Map unfamiliar manager states to uncertainty."""
+    return {
+        "active": Phase.LIVE,
+        "deactivating": Phase.STOPPING,
+        "inactive": Phase.TERMINAL,
+        "failed": Phase.TERMINAL,
+    }.get(state, Phase.UNKNOWN)
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -222,3 +252,61 @@ async def connect() -> Manager:
     from .bus import open_wire
 
     return Session(await open_wire())
+
+
+@dc.dataclass(frozen=True)
+class Settings:
+    """Translate a domain policy at the manager boundary."""
+
+    policy: ScopePolicy
+
+    def properties(self) -> dict[str, str]:
+        """Render systemd-run properties, leaving nice to the payload helper."""
+        result = {
+            "RuntimeMaxSec": f"{self.policy.runtime_us}us",
+            "TimeoutStopSec": f"{self.policy.grace_us}us",
+            "OOMPolicy": "kill",
+        }
+        for key, (_, value) in self._limits().items():
+            if value is not None:
+                result[key] = f"{value}%" if key == "CPUQuota" else str(value)
+        return result
+
+    def _limits(self) -> dict[str, tuple[str, int | None]]:
+        """Pair optional property names with the controller that enforces them."""
+        return {
+            "CPUQuota": ("cpu", self.policy.cpu_percent),
+            "MemoryMax": ("memory", self.policy.memory_bytes),
+            "MemorySwapMax": ("memory", self.policy.swap_bytes),
+            "TasksMax": ("pids", self.policy.tasks),
+            "IOWeight": ("io", self.policy.io_weight),
+        }
+
+    def _expected(self, controllers: cabc.Collection[str]) -> dict[str, object]:
+        """Translate requested units only for delegated controllers."""
+        expected: dict[str, object] = {
+            "RuntimeMaxUSec": self.policy.runtime_us,
+            "TimeoutStopUSec": self.policy.grace_us,
+            "OOMPolicy": "kill",
+        }
+        for key, (controller, value) in self._limits().items():
+            if value is None:
+                continue
+            if controller not in controllers:
+                message = f"missing delegated controller: {controller}"
+                raise ValueError(message)
+            if key == "CPUQuota":
+                expected["CPUQuotaPerSecUSec"] = value * _US_PER_PERCENT
+            else:
+                expected[key] = value
+        return expected
+
+    def verify(
+        self, settings: cabc.Mapping[str, object], controllers: cabc.Collection[str]
+    ) -> None:
+        """Require delegation and exact unwrapped Scope values before consent."""
+        for key, setting in self._expected(controllers).items():
+            actual = settings.get(key)
+            if type(actual) is not type(setting) or actual != setting:
+                message = f"missing or rejected scope property: {key}"
+                raise ValueError(message)

@@ -1,4 +1,7 @@
-"""Public values and callbacks for one scope invocation."""
+"""Define immutable caller inputs, evidence and observer contracts.
+
+Policy and decisions provide the values persisted by storage and lifecycle.
+"""
 
 from __future__ import annotations
 

@@ -1,4 +1,7 @@
-"""Run inside the new scope, without importing the reporter or any bus client."""
+"""Wait inside the scope until launcher consent verifies identity and membership.
+
+Apply the selected priority and replace this process with the literal payload.
+"""
 
 from __future__ import annotations
 

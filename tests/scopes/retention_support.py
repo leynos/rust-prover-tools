@@ -27,13 +27,24 @@ from rust_prover_tools.scopes.bus import open_wire
 from .barrier import release
 
 if typ.TYPE_CHECKING:
-    import collections.abc as cabc
-
     from cuprum import CommandResult
 
 
 async def command(executable: str, *args: str) -> CommandResult:
-    """Launch a bounded fixture command without an intervening shell."""
+    """Run one bounded fixture command without an intervening shell.
+
+    Parameters
+    ----------
+    executable : str
+        Program to run.
+    *args : str
+        Literal argument vector.
+
+    Returns
+    -------
+    CommandResult
+        Completed command with captured output and exit status.
+    """
     program = Program(executable)
     project = ProjectSettings(
         name="scope-probe",
@@ -56,7 +67,21 @@ async def command(executable: str, *args: str) -> CommandResult:
 
 @dc.dataclass
 class Trial:
-    """A fresh description identifies each intentional use of the name."""
+    """Describe one isolated unit and its observed manager reference.
+
+    Attributes
+    ----------
+    unit : str
+        Fresh systemd unit name.
+    folder : Path
+        Private directory for handshake and receipt files.
+    outcome : str
+        Expected manager result for this probe.
+    description : str
+        Persisted ownership token for this unit generation.
+    held : manager.Held or None
+        Reference kept through terminal readback when requested.
+    """
 
     unit: str
     folder: Path
@@ -66,7 +91,13 @@ class Trial:
     held: manager.Held | None = None
 
     def persist(self) -> Path:
-        """Publish the intended identity before calling systemd-run."""
+        """Persist this generation before the launcher can submit it.
+
+        Returns
+        -------
+        Path
+            Private handshake path passed to the waiting helper.
+        """
         receipt = self.folder / self.description
         with receipt.open("x") as stream:
             json.dump([self.unit, self.description, monotonic()], stream)
@@ -75,10 +106,21 @@ class Trial:
         print(receipt.read_text(), flush=True)
         return self.folder / "gate"
 
-    def launch(self, *payload: str) -> cabc.Coroutine[typ.Any, typ.Any, CommandResult]:
-        """Run as a sibling of the reporter, with a manager safety deadline."""
+    async def launch(self, *payload: str) -> CommandResult:
+        """Run a sibling scope with a bounded manager deadline.
+
+        Parameters
+        ----------
+        *payload : str
+            Literal command and arguments to run inside the scope.
+
+        Returns
+        -------
+        CommandResult
+            Launcher result with exit status and captured output.
+        """
         runtime = 3 if self.outcome == "timeout" else 10
-        return command(
+        return await command(
             "systemd-run",
             "--user",
             "--scope",
@@ -95,7 +137,22 @@ class Trial:
     async def authorize(
         self, session: manager.Session, listener: socket.socket, *, hold: bool
     ) -> str:
-        """Check the socket peer against the exact live cgroup before release."""
+        """Validate the waiting peer and release it after identity checks.
+
+        Parameters
+        ----------
+        session : manager.Session
+            Persistent bus session for this case.
+        listener : socket.socket
+            Private handshake listener.
+        hold : bool
+            Keep a reference for terminal readback when true.
+
+        Returns
+        -------
+        str
+            Invocation identity verified before release.
+        """
         async with asyncio.timeout(8):
             peer, _ = await asyncio.get_running_loop().sock_accept(listener)
         with peer:
@@ -115,10 +172,14 @@ class Trial:
             assert facts.state == "active", "helper must still be waiting"
             group = Path(facts.group)
             reporter = membership("self")
-            assert group.name == self.unit
-            assert reporter.parent == group.parent
-            assert reporter.suffix == ".service"
-            assert int(facts.invocation, 16), "require a nonzero invocation"
+            assert group.name == self.unit, "scope membership name"
+            assert reporter.parent == group.parent, (
+                "reporter must share delegated parent"
+            )
+            assert reporter.suffix == ".service", "reporter must be a sibling service"
+            assert int(facts.invocation, 16), (
+                "manager must assign a nonzero invocation identity"
+            )
             release(
                 peer,
                 lambda pid: membership(str(pid)) == group,
@@ -128,11 +189,25 @@ class Trial:
             return facts.invocation
 
     async def run(self, session: manager.Session, *, hold: bool) -> str:
-        """Reap the launcher before querying terminal properties."""
+        """Run the case and reap its launcher before terminal readback.
+
+        Parameters
+        ----------
+        session : manager.Session
+            Connection used for scoped manager queries.
+        hold : bool
+            Retain the unit through readback when true.
+
+        Returns
+        -------
+        str
+            Verified invocation identity.
+        """
         address = self.persist()
         with socket.socket(socket.AF_UNIX) as listener:
             listener.bind(str(address))
             listener.listen(1)
+            # sock_accept needs a non-blocking listener. The flag is positional.
             listener.setblocking(False)  # ruff: ignore[boolean-positional-value-in-call]
             async with asyncio.TaskGroup() as tasks:
                 task = tasks.create_task(
@@ -148,8 +223,8 @@ class Trial:
             address.unlink()
         status = task.result().exit_code
         print("launcher", status, "held", hold, flush=True)
-        assert "released" in (task.result().stdout or "")
-        assert (status == 0) == (self.outcome == "success")
+        assert "released" in (task.result().stdout or ""), "helper release failed"
+        assert (status == 0) == (self.outcome == "success"), "launcher result differs"
         if hold:
             await self.terminal(identity)
             assert self.held, "hold must survive harvest"
@@ -161,7 +236,13 @@ class Trial:
         return identity
 
     async def terminal(self, identity: str) -> None:
-        """Challenge the hold after exit, including accidental name reuse."""
+        """Check the retained generation and reject conflicting reuse.
+
+        Parameters
+        ----------
+        identity : str
+            Invocation identity saved before helper release.
+        """
         assert self.held, "reference must survive launcher exit"
         async with asyncio.timeout(5):
             while (facts := await self.held.read()).state not in {"inactive", "failed"}:
@@ -197,8 +278,10 @@ class Trial:
         other = Trial(self.unit, self.folder, "success")
         other.persist()
         collision = await other.launch("/usr/bin/true")
-        assert collision.exit_code != 0
-        assert f"Unit {self.unit} was already loaded" in (collision.stderr or "")
+        assert collision.exit_code != 0, "loaded name collision unexpectedly succeeded"
+        assert f"Unit {self.unit} was already loaded" in (collision.stderr or ""), (
+            "manager did not report collision"
+        )
         after = await self.held.read()
         changed = [
             key
@@ -212,14 +295,33 @@ class Trial:
 
 
 def membership(pid: str) -> Path:
-    """Read the unified hierarchy from the private cgroup namespace."""
+    """Read one process path from the private unified hierarchy.
+
+    Parameters
+    ----------
+    pid : str
+        Process ID, or ``self`` for the current reporter.
+
+    Returns
+    -------
+    Path
+        Cgroup path relative to the private cgroup namespace.
+    """
     record = (Path("/proc") / pid / "cgroup").read_text().strip()
-    assert record.startswith("0::/")
+    assert record.startswith("0::/"), "expected private cgroup v2 path"
     return Path(record[3:])
 
 
 async def exercise(folder: Path, outcome: str) -> None:
-    """Use one connection throughout, closing it even after a failed premise."""
+    """Run a held case and an unreferenced control on one connection.
+
+    Parameters
+    ----------
+    folder : Path
+        Disposable location for each case's unique handshake files.
+    outcome : str
+        Expected manager result for the held case.
+    """
     unit = f"probe-{secrets.token_hex(10)}.scope"
     async with asyncio.timeout(55):
         wire = await open_wire()
@@ -228,7 +330,7 @@ async def exercise(folder: Path, outcome: str) -> None:
             print("manager", wire.owner, "reporter", membership("self"))
             first = await Trial(unit, folder, outcome).run(session, hold=True)
             control = await Trial(unit, folder, "success").run(session, hold=False)
-            assert first != control
+            assert first != control, "held and no-reference cases reused identity"
         finally:
             session.close()
             await command(

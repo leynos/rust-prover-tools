@@ -1,6 +1,6 @@
 # Deliver the shared systemd scope library backend (2.2.1)
 
-Status: BLOCKED (approved implementation, review decision pending)
+Status: APPROVED (owner authorized review repairs at 99c1209)
 
 ## Purpose / big picture
 
@@ -441,14 +441,14 @@ distributed. Planning alone rolls back by reverting the single plan commit.
 
 ## Tolerances (exception triggers)
 
-Proposed cumulative review limits from the approved implementation base,
+Approved cumulative review limits from the approved implementation base,
 measured by additions plus deletions using `git diff --numstat BASE`, exclude
 all ExecPlans. Count executable hunks including tests as code, manifest and
 lock data as configuration, and prose as documentation. Include generated
 changes. No transfers between categories.
 
 - Code allows 3,600 lines for policy, coordinator, transport, fixtures, and
-  tests plus 900 for fault and recovery cases.
+  tests plus 900 for fault and recovery cases and 600 for review repairs.
 - Configuration allows 100 lines for dependency and test settings plus 200
   for lock resolution.
 - Documentation allows 500 lines for design and guides plus 150 for the
@@ -626,7 +626,7 @@ reacquisition after either lost reply. The explicitly selected model and
 targeted restart and ordering cases passed together (12 tests including a lost
 launch reply).
 
-### Formal review decision required
+### Formal review at 686f209
 
 The
 [whole-plan assessment](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7902395346)
@@ -659,6 +659,35 @@ ports and a 5,100-line code ceiling for review repairs. The alternative keeps
 the current ceiling and requires agreement on narrower repairs. No increase or
 public change has been applied. Retain all other boundaries. Resume only after
 the owner decision, then validate, reassess and reconcile all threads.
+
+### Owner decision at 99c1209
+
+The owner approved a 5,100-line code ceiling for review repairs and a distinct
+evidence stop reason. Keep injection internal and all other limits unchanged.
+Start at 4,461 code lines. Split receipt and cancellation responsibilities,
+verify capture close failures and stop attribution, move property translation
+to the manager adapter and exercise only disposable rootless Podman managers.
+
+The repair isolates receipt publication and capture closure from cancellation
+polling. It preserves the caller's cancellation through a repeated flush
+failure. The manager adapter owns property names and controller checks. Bounded
+debug fields exclude payloads and private identifiers. The minimal container
+tree now includes the existing observability module. No dependency or host
+configuration change is needed.
+
+The repair candidate uses 5,091 of 5,100 code lines, 630 above the pre-review
+count. Configuration remains at 14 lines. Guide and design changes use 336 of
+650 documentation lines. Counts include the executable fixture, all generated
+snapshots and both sides of edits against `5debb372`. The storage tests share a
+receipt fixture to avoid duplicating its schema. Keep the three existing
+snapshots and the public callback boundary intact.
+
+The two isolated retention cases and six production library cases passed in
+5.53 and 11.35 seconds respectively on the same Rocky image. The 12 selected
+history and restart checks passed. The stop tests distinguish cancellation from
+evidence loss, round-trip the new reason, retain a prior runtime cause and
+preserve a verifier failure. The capture regression now includes an error on
+close. The log test rejects private payloads, unit names, paths and tokens.
 
 ## Revision note
 

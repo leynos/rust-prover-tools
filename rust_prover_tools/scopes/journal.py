@@ -1,14 +1,19 @@
-"""Bound optional user-manager evidence and attribute only explicit events."""
+"""Collect bounded optional manager evidence for lifecycle attribution.
+
+Filter each row by boot, invocation, unit and the attempt time window.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import dataclasses as dc
 import json
+import logging
 import re
 import typing as typ
 
 from rust_prover_tools.commands import CommandSpec, run_command
+from rust_prover_tools.observability import log_event
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -133,6 +138,8 @@ async def collect(record: ScopeEvidence) -> ScopeEvidence:
         return record
     try:
         async with asyncio.timeout(2):
-            return await asyncio.to_thread(_probe, record)
-    except Exception:  # ruff: ignore[blind-except] - optional adapter failures must not erase a result
-        return dc.replace(record, journal_state="unreadable")
+            result = await asyncio.to_thread(_probe, record)
+    except Exception:  # ruff: ignore[blind-except] - optional adapter; must preserve mandatory evidence
+        result = dc.replace(record, journal_state="unreadable")
+    log_event(logging.getLogger(__name__), "scope.journal", state=result.journal_state)
+    return result
