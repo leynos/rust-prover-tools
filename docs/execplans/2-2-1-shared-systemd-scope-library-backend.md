@@ -935,6 +935,23 @@ using direct defaults for stable ports limits the net increase to eight code
 lines. The cumulative expenditure is 5,998 of 6,000 code lines, 385 of 650
 documentation lines and 14 of 300 configuration lines.
 
+### Isolate receipt decisions from adapter imports
+
+At `0f67ca2` all gates passed with 4,207 tests, 27 skips, 26 snapshots and
+eight isolated cases. The
+[assessment](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7966337640)
+and
+[architecture review](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7966435465)
+identified a transitive import through the package initializer. Checking
+`sys.modules` before receipt recovery failed in a fresh interpreter. Use the
+parent package's lazy attribute pattern for the two lifecycle exports. The same
+check now passes. A fresh process ran all 240 projection cases from
+`test_decisions.py` via `runpy.run_path` without loading lifecycle, launcher,
+storage or journal. All 394 focused cases passed. Sharing the row and byte
+boundary stream and reusing the recovery subprocess limits the increase to one
+code line. Totals are 5,999 of 6,000 code lines, 388 of 650 documentation lines
+and 14 of 300 configuration lines.
+
 ## Revision note
 
 Initial draft incorporates the Wyvern survey and community review. The first

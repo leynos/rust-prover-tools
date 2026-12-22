@@ -308,6 +308,9 @@ def reopen(path: Path, record: ScopeEvidence) -> None:
     """
     code = (
         "import dataclasses,json,pathlib,sys;"
+        "from rust_prover_tools.scopes import Outcome,ScopeEvidence;"
+        "assert not any('rust_prover_tools.scopes.'+m in sys.modules "
+        "for m in ('launcher','storage','journal'));"
         "from rust_prover_tools.scopes.storage import load;"
         "print(json.dumps(dataclasses.asdict(load(pathlib.Path(sys.argv[1])))))"
     )
