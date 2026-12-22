@@ -32,7 +32,7 @@ class Phase(enum.StrEnum):
 
 
 def phase(state: str) -> Phase:
-    """Map unfamiliar manager states to uncertainty.
+    """Use UNKNOWN unless the manager reports a recognised state.
 
     Parameters
     ----------
@@ -42,8 +42,7 @@ def phase(state: str) -> Phase:
     Returns
     -------
     Phase
-        Active maps to LIVE, deactivating to STOPPING, inactive and failed
-        to TERMINAL, and all other states to UNKNOWN.
+        LIVE for active, STOPPING for deactivating, TERMINAL for inactive or failed.
     """
     return {
         "active": Phase.LIVE,
@@ -100,8 +99,7 @@ def controls(facts: Snapshot) -> tuple[set[str], int | None]:
     Returns
     -------
     tuple[set[str], int | None]
-        Delegated controllers and current unit memory in bytes. An unreadable
-        optional memory.current sample yields None.
+        Delegated controllers and memory bytes, or None for unreadable memory.
 
     Raises
     ------
@@ -111,9 +109,8 @@ def controls(facts: Snapshot) -> tuple[set[str], int | None]:
         The memory sample is malformed.
     """
     group = _CGROUP_ROOT / facts.group.lstrip("/")
-    controllers = (
-        (group.parent / "cgroup.subtree_control").read_text(encoding="utf-8").split()
-    )
+    subtree = group.parent / "cgroup.subtree_control"
+    controllers = subtree.read_text(encoding="utf-8").split()
     try:
         memory = int((group / "memory.current").read_text(encoding="utf-8"))
     except OSError:
@@ -126,19 +123,15 @@ class Held(typ.Protocol):
 
     async def read(self) -> Snapshot:
         """Check the identity and return a current observation."""
-        ...
 
     async def stop(self) -> None:
         """Request one stop."""
-        ...
 
     async def reset(self) -> None:
         """Reset a harvested failed unit."""
-        ...
 
     async def release(self) -> None:
         """Revoke this handle."""
-        ...
 
 
 class Manager(typ.Protocol):
@@ -148,15 +141,12 @@ class Manager(typ.Protocol):
         self, unit: str, token: str, invocation: str | None
     ) -> Held | None:
         """Return None only for confirmed absence."""
-        ...
 
     async def absent(self, unit: str) -> bool:
         """Perform a non-loading lookup."""
-        ...
 
     def close(self) -> None:
         """Drop all holds."""
-        ...
 
 
 class Wire(typ.Protocol):
@@ -164,19 +154,15 @@ class Wire(typ.Protocol):
 
     async def lookup(self, unit: str) -> str | None:
         """Resolve the loaded path."""
-        ...
 
     async def inspect(self, unit: str) -> Snapshot:
         """Read both Unit and Scope properties."""
-        ...
 
     async def send(self, method: str, unit: str) -> None:
         """Transmit one manager request without retry."""
-        ...
 
     def close(self) -> None:
         """Disconnect the bus."""
-        ...
 
 
 def _reject() -> typ.Never:
@@ -195,14 +181,38 @@ class Session:
     lock: asyncio.Lock = dc.field(default_factory=asyncio.Lock, init=False)
 
     def close(self) -> None:
-        """Invalidate all local handles even if disconnect fails."""
+        """Invalidate every handle before disconnecting the wire once.
+
+        Returns
+        -------
+        None
+            Repeated calls leave the session closed, even after disconnect failure.
+        """
         if not self.closed:
             self.closed = True
             self.refs.clear()
             self.wire.close()
 
     async def absent(self, unit: str) -> bool:
-        """Unknown and disconnected lookups propagate as errors."""
+        """Check for absence without loading a unit.
+
+        Parameters
+        ----------
+        unit : str
+            Exact unit name to look up.
+
+        Returns
+        -------
+        bool
+            True only for confirmed absence.
+
+        Raises
+        ------
+        RuntimeError
+            The session was closed or the manager rejected the lookup.
+        ConnectionError
+            The wire cannot verify the owner or the reply.
+        """
         if self.closed:
             _reject()
         return await self.wire.lookup(unit) is None

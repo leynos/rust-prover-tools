@@ -899,6 +899,22 @@ tail. A delayed second query reproduced the lost escalation. The first extract
 now returns to the event loop before the second worker starts, under the same
 two-second deadline. All 23 evidence tests passed after repair.
 
+### Session contract clarification
+
+At `74ff194`, 4,206 tests passed with 27 Kani skips and 26 passing snapshots.
+Both rootless targets passed all eight cases.
+[Hosted CI](https://github.com/leynos/rust-prover-tools/actions/runs/50955187087)
+passed. The
+[pre-merge reconciliation](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7934815414)
+confirmed the test and architecture repairs at source level, including the
+separate receipt and outcome contracts. The
+[whole-plan assessment](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7934777644)
+requested structured documentation for session closure and absence checks.
+Document handle invalidation, idempotent disconnect and lookup errors. Removing
+redundant protocol ellipses and naming the controller path keeps the module at
+400 lines. This adds ten net code lines, bringing expenditure to 5,990 of
+6,000. Documentation and configuration totals are unchanged.
+
 ## Revision note
 
 Initial draft incorporates the Wyvern survey and community review. The first
