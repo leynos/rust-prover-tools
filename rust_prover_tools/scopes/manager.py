@@ -194,7 +194,7 @@ class Session:
             self.wire.close()
 
     async def absent(self, unit: str) -> bool:
-        """Check for absence without loading a unit.
+        """Check without loading. Owner loss invalidates the bus.
 
         Parameters
         ----------

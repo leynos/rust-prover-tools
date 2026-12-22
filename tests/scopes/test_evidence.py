@@ -12,25 +12,13 @@ import cuprum
 import pytest
 
 from rust_prover_tools.commands import CommandResult, CommandSpec
-from rust_prover_tools.scopes import Cause, Request, ScopeEvidence, ScopePolicy, journal
+from rust_prover_tools.scopes import Cause, Request, journal
+
+from .test_decisions import RECORD
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
 
-RECORD = ScopeEvidence(
-    run="proof",
-    ordinal=1,
-    unit="a.scope",
-    token=__name__,
-    policy=ScopePolicy(100, 10),
-    diagnostic=False,
-    capture="output.log",
-    started_us=5,
-    boot="aa-bb",
-    inactive_us=110,
-    invocation="123",
-    manager="timeout",
-)
 RUNTIME = "a.scope: Scope reached runtime time limit. Stopping."
 KILL = "a.scope: Killing process 321 (solver) with signal SIGKILL."
 
@@ -89,7 +77,9 @@ def test_attribution() -> None:
     assert not runtime.escalated, "deadline inferred a kill"
 
 
-@pytest.mark.parametrize("state", ["absent", "complete", "unreadable", "truncated"])
+@pytest.mark.parametrize(
+    "state", ["absent", "complete", "unreadable", "truncated", "failed"]
+)
 def test_probe(monkeypatch: pytest.MonkeyPatch, state: str) -> None:
     """Require a bounded command and preserve the original verdict.
 
@@ -114,10 +104,13 @@ def test_probe(monkeypatch: pytest.MonkeyPatch, state: str) -> None:
             spec.on_line(cuprum.LineEvent("stdout", 0.0, _line()))
         if state == "truncated":
             spec.on_line(cuprum.LineEvent("stdout", 0.1, "x" * 100_000))
-        return CommandResult(stdout="", stderr="", exit_code=0)
+        return CommandResult(stdout="", stderr="", exit_code=int(state == "failed"))
 
     monkeypatch.setattr(journal, "run_command", fake)
     result = asyncio.run(journal.collect(RECORD))
+    if state == "failed":
+        assert result.stops.cause is None, "failed query attributed a stop"
+        state = "unreadable"
     assert result.journal_state == state, "incorrect journal quality"
     assert result.manager == RECORD.manager, "overwrote manager result"
     assert not result.errors, "optional journal vetoed mandatory evidence"
@@ -128,27 +121,6 @@ def test_truncated_message() -> None:
     result = journal.filter_lines(RECORD, [_line(MESSAGE=None), _line()])
     assert result.journal_state == "truncated", "partial journal presented as complete"
     assert result.journal == (RUNTIME,), "valid runtime evidence was lost"
-
-
-def test_failed_exit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An incomplete query must not certify a runtime stop.
-
-    Parameters
-    ----------
-    monkeypatch : pytest.MonkeyPatch
-        Return a failed query after delivering a matching line.
-    """
-
-    def fail(spec: CommandSpec) -> CommandResult:
-        """Stream a single matching entry before a non-zero exit."""
-        assert spec.on_line, "missing collector"
-        spec.on_line(cuprum.LineEvent("stdout", 0.0, _line()))
-        return CommandResult(stdout="", stderr="", exit_code=1)
-
-    monkeypatch.setattr(journal, "run_command", fail)
-    result = asyncio.run(journal.collect(RECORD))
-    assert result.journal_state == "unreadable", "nonzero exit ignored"
-    assert result.stops.cause is None, "failed query attributed a stop"
 
 
 @pytest.mark.parametrize(("rows", "state"), [(32, "complete"), (33, "truncated")])
@@ -197,12 +169,15 @@ def test_byte_limit(monkeypatch: pytest.MonkeyPatch, size: int, state: str) -> N
     assert result.journal_state == state, "journal byte limit classification"
 
 
-@pytest.mark.parametrize("lookup", ["found", "foreign", "failed", "timeout"])
+@pytest.mark.parametrize("lookup", ["found", "single", "foreign", "failed", "timeout"])
 def test_runtime_before_kill_burst(
     monkeypatch: pytest.MonkeyPatch, lookup: str
 ) -> None:
     """A full tail of kills cannot displace the positive runtime observation."""
     rows = [_line()] + [_line(MESSAGE=KILL)] * 40
+    if lookup == "single":
+        rows = [_line(), *[_line(_COMM="other")] * 31, _line(MESSAGE=KILL)]
+    found = lookup in {"found", "single"}
 
     def query(spec: CommandSpec) -> CommandResult:
         """Emulate journalctl filtering before it selects the newest rows."""
@@ -213,21 +188,20 @@ def test_runtime_before_kill_burst(
                 time.sleep(2.1)  # Exceed the shared deadline in the worker thread.
             if lookup == "failed":
                 return CommandResult(stdout="", stderr="", exit_code=1)
-            matches = (
-                rows[:1] if lookup == "found" else [_line(USER_INVOCATION_ID="other")]
-            )
+            matches = rows[:1] if found else [_line(USER_INVOCATION_ID="other")]
         assert spec.on_line, "missing bounded journal receiver"
-        for row in matches[-int(count.split("=")[1]) :]:
+        tail = matches[-int(count.split("=")[1]) :]
+        for row in reversed(tail) if "--reverse" in spec.argv else tail:
             spec.on_line(cuprum.LineEvent("stdout", 0.0, row))
         return CommandResult(stdout="", stderr="", exit_code=0)
 
     monkeypatch.setattr(journal, "run_command", query)
     result = asyncio.run(journal.collect(RECORD))
-    expected = Cause.RUNTIME if lookup == "found" else None
+    expected = Cause.RUNTIME if found else None
     assert result.stops.cause is expected, "incorrect runtime attribution"
     assert result.escalated, "lost escalation"
-    assert KILL in result.journal, "lost kill evidence"
-    assert (RUNTIME in result.journal) == (lookup == "found"), "runtime message"
+    assert result.journal[-1] == KILL, "lost final kill evidence"
+    assert (RUNTIME in result.journal) == (found), "runtime message"
     assert len(result.journal) <= 32, "unbounded extract"
     assert result.journal_state == "truncated", "overflow must stay visible"
 
@@ -245,5 +219,6 @@ def test_decision_queries(tmp_path: Path) -> None:
     assert run.remaining(7) == 5, "deadline ignored the injected clock"
     assert run.progress().known == bool(RECORD.invocation), "wrong identity"
     assert run._runtime() > 0, "missing runtime allowance"
+    assert run.record.outcome == RECORD.outcome, "query changed the outcome"
     assert not held.mock_calls, "unexpected manager dispatch"
     publish.assert_not_called()

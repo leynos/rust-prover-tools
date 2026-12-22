@@ -173,7 +173,7 @@ async def _verify_member(run: _Run) -> str:
     if manager.phase(facts.state) is not manager.Phase.LIVE:
         message = "scope is not active"
         raise RuntimeError(message)
-    controllers, memory = run.controls(facts)
+    controllers, memory = run.ports.controls(facts)
     manager.Settings(run.record.policy).verify(facts.settings, controllers)
     run.record = dc.replace(
         run.record, invocation=facts.invocation, unit_memory_bytes=memory

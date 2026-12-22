@@ -176,7 +176,7 @@ def install(monkeypatch: pytest.MonkeyPatch, event: str) -> Script:
     ports = _Ports(connect=connect, launch=mock.Mock(side_effect=launch))
     monkeypatch.setattr(lifecycle, "_Ports", lambda: ports)
     ports.collect = mock.AsyncMock(side_effect=lambda row: row)
-    monkeypatch.setattr(lifecycle, "_controls", lambda _: (set(), 1))
+    ports.controls = lambda _: (set(), 1)
     return script
 
 

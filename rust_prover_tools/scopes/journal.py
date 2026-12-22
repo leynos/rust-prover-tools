@@ -6,7 +6,6 @@ Filter each row by boot, invocation, unit and the attempt time window.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import dataclasses as dc
 import json
 import logging
@@ -108,11 +107,9 @@ def _attribute(
     runtime = prefix + _RUNTIME in messages
     killed = any(_is_kill(prefix, m) for m in messages)
     return dc.replace(
-        record,
+        record._observe(runtime=runtime, killed=killed),
         journal=tuple(messages),
         journal_state=state,
-        stops=record.stops.observe(runtime=runtime),
-        escalated=record.escalated or killed,
     )
 
 
@@ -139,12 +136,13 @@ def _query(record: ScopeEvidence, *selectors: str) -> tuple[list[str], bool]:
 def _probe(record: ScopeEvidence) -> tuple[ScopeEvidence, list[str]]:
     """Preserve the bounded tail before a second read can time out."""
     lines, overflow = _query(
-        record, "--user-unit=" + record.unit, f"--lines={_COUNT + 1}"
+        record, "--user-unit=" + record.unit, f"--lines={_COUNT + 1}", "--reverse"
     )
+    # Charge the newest rows first, then present matches chronologically.
     extract = filter_lines(record, lines)
     if overflow:
         extract = dc.replace(extract, journal_state="truncated")
-    return extract, lines
+    return dc.replace(extract, journal=extract.journal[::-1]), lines
 
 
 async def collect(record: ScopeEvidence) -> ScopeEvidence:
@@ -170,12 +168,15 @@ async def collect(record: ScopeEvidence) -> ScopeEvidence:
         return record
     result = dc.replace(record, journal_state="unreadable")
     # Keep the last successful read. Caller cancellation still propagates.
-    with contextlib.suppress(Exception):
+    logger = logging.getLogger(__name__)
+    try:
         async with asyncio.timeout(2):
             result, lines = await asyncio.to_thread(_probe, record)
             if result.journal_state == "truncated":
                 result = await asyncio.to_thread(_supplement, result, lines)
-    log_event(logging.getLogger(__name__), "scope.journal", state=result.journal_state)
+    except Exception as exc:  # ruff: ignore[blind-except] - optional evidence
+        log_event(logger, "scope.error", stage="journal", category=type(exc).__name__)
+    log_event(logger, "scope.journal", state=result.journal_state)
     return result
 
 
@@ -194,7 +195,9 @@ def _supplement(record: ScopeEvidence, lines: list[str]) -> ScopeEvidence:
     if not rows or _message(record, rows[0]) != message:
         return record
     extract = filter_lines(record, [rows[0], *lines])
-    return dc.replace(extract, journal_state="truncated")
+    return dc.replace(
+        extract, journal=(message, *extract.journal[:0:-1]), journal_state="truncated"
+    )
 
 
 def _command(

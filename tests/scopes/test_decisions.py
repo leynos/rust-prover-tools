@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses as dc
 import itertools
 
 import pytest
@@ -14,7 +15,23 @@ from rust_prover_tools.scopes.decisions import (
     Stops,
     Verifier,
 )
+from rust_prover_tools.scopes.models import ScopeEvidence
+from rust_prover_tools.scopes.policy import ScopePolicy
 
+RECORD = ScopeEvidence(
+    run="proof",
+    ordinal=1,
+    unit="a.scope",
+    token=__name__,
+    policy=ScopePolicy(100, 10),
+    diagnostic=False,
+    capture="output.log",
+    started_us=5,
+    boot="aa-bb",
+    inactive_us=110,
+    invocation="123",
+    manager="timeout",
+)
 ROWS = tuple(
     itertools.product(
         (Verifier.PASS, Verifier.FAIL, None),
@@ -36,6 +53,15 @@ def test_outcome(
     verifier, manager, cleaned, stopped = case
     stops = Stops().observe(runtime=stopped)
     result = Outcome(verifier, manager, status, cleaned=cleaned, stops=stops)
+    receipt = dc.replace(
+        RECORD,
+        verifier=verifier,
+        manager=manager,
+        status=status,
+        cleaned=cleaned,
+        stops=stops,
+    )
+    assert receipt.outcome == result, "receipt changed decision inputs"
     row = (verifier, manager, cleaned, stopped, status)
     eligible = row == ("pass", "success", True, False, 0)
     assert result.passed == eligible, f"unexpected pass classification for {row}"

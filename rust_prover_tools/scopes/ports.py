@@ -29,20 +29,15 @@ class _Ports:
     collect: cabc.Callable[[ScopeEvidence], cabc.Awaitable[ScopeEvidence]] = dc.field(
         default_factory=lambda: journal.collect
     )
-    clock: cabc.Callable[[], int] = dc.field(default_factory=lambda: time.monotonic_ns)
+    clock: cabc.Callable[[], int] = time.monotonic_ns
 
-    launch: cabc.Callable[..., launcher.Running] = dc.field(
-        default_factory=lambda: launcher.start
-    )
-    prepare: cabc.Callable[[ScopeAttempt, ScopePolicy], ScopeEvidence] = dc.field(
-        default_factory=lambda: storage.prepare
-    )
-    load: cabc.Callable[[Path], ScopeEvidence] = dc.field(
-        default_factory=lambda: storage.load
-    )
+    launch: cabc.Callable[..., launcher.Running] = launcher.start
+    prepare: cabc.Callable[[ScopeAttempt, ScopePolicy], ScopeEvidence] = storage.prepare
+    load: cabc.Callable[[Path], ScopeEvidence] = storage.load
     publish: cabc.Callable[[Path, ScopeEvidence], None] = dc.field(
         default_factory=lambda: storage.publish
     )
-    reserve: cabc.Callable[[Path, str], bool] = dc.field(
-        default_factory=lambda: storage.reserve
+    reserve: cabc.Callable[[Path, str], bool] = storage.reserve
+    controls: cabc.Callable[[manager.Snapshot], tuple[set[str], int | None]] = dc.field(
+        default_factory=lambda: manager.controls
     )

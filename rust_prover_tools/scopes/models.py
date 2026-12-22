@@ -89,6 +89,14 @@ class ScopeEvidence:
     journal_state: str = "absent"
     escalated: bool = False
 
+    def _observe(self, *, runtime: bool, killed: bool) -> ScopeEvidence:
+        """Keep escalation independent of the first attributed stop cause."""
+        return dc.replace(
+            self,
+            stops=self.stops.observe(runtime=runtime),
+            escalated=self.escalated or killed,
+        )
+
     @property
     def outcome(self) -> Outcome:
         """Apply the same decision table to live and recovered records."""
