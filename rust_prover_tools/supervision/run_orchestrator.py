@@ -193,7 +193,7 @@ class SupervisedRun:
             # fault already unwinding so the caller still sees the real cause.
             try:
                 self._record_interrupted(spec, ledger, reference)
-            except Exception as secondary:  # ruff: ignore[blind-except] - noted
+            except Exception as secondary:  # ruff: ignore[catch-exception-or-base-exception] - noted
                 error.add_note(
                     f"recording the interrupted harness also failed: {secondary}"
                 )

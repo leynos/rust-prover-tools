@@ -102,7 +102,7 @@ def consume_quote_literal(cursor: Cursor) -> str | None:
 # opener, the position to report; one keyword per fact keeps the call site
 # self-describing.
 # pylint: disable-next=too-many-arguments
-def consume_escaped_body(  # ruff: ignore[too-many-arguments]
+def consume_escaped_body(  # ruff: ignore[too-many-parameters]
     cursor: Cursor,
     terminator: str,
     what: str,

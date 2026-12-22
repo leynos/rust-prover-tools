@@ -19,7 +19,7 @@ dev = [
     "hypothesis",
     "pytest",
     "pytest-bdd",
-    "ruff",
+    "ruff>=0.17.7",
     "syrupy",
     "pyright",
     "ty",
@@ -30,6 +30,7 @@ dev = [
 ]
 
 [tool.ruff]
+required-version = ">=0.17.7"
 # Vendored byte for byte; its digest is audited, so Ruff must not touch it.
 extend-exclude = ["scripts/uv_gate.py"]
 line-length = 88
@@ -73,14 +74,14 @@ select = [
     "C90",
     "PLR",
     "modified-iterating-set",
-    "no-classmethod-decorator",
-    "no-staticmethod-decorator",
+    "non-decorator-classmethod",
+    "non-decorator-staticmethod",
     "too-many-locals",
     "too-many-boolean-expressions",
     "too-many-nested-blocks",
     "non-augmented-assignment",
     "literal-membership",
-    "no-self-use",
+    "unused-self",
     "unnecessary-lambda",
     "none-not-at-end-of-union",
     "class-with-mixed-type-vars",
@@ -89,27 +90,27 @@ select = [
     "property-without-return",
 ]
 extend-ignore = [
-    "incorrect-blank-line-before-class",  # Conflicts with D211; prefer enforcing no blank line before class docstring.
-    "multi-line-summary-second-line",  # Conflicts with D212; keep summary on the first line.
+    "incorrect-blank-line-before-class-docstring",  # Conflicts with D211; prefer enforcing no blank line before class docstring.
+    "multiline-docstring-summary-on-first-line",  # Conflicts with D212; keep summary on the first line.
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "**/__init__.py" = ["non-empty-init-module"]
-"rust_prover_tools/cli.py" = ["too-many-arguments", "too-many-positional-arguments"]
-"rust_prover_tools/kani_harness_cli.py" = ["too-many-arguments", "too-many-positional-arguments"]
-"**/test_*.py" = ["assert", "suspicious-subprocess-import", "subprocess-without-shell-equals-true", "too-many-arguments", "too-many-positional-arguments", "too-many-locals", "magic-value-comparison", "no-self-use"]
+"rust_prover_tools/cli.py" = ["too-many-parameters", "too-many-positional-parameters"]
+"rust_prover_tools/kani_harness_cli.py" = ["too-many-parameters", "too-many-positional-parameters"]
+"**/test_*.py" = ["assert", "suspicious-subprocess-import", "subprocess-without-shell-equals-true", "too-many-parameters", "too-many-positional-parameters", "too-many-locals", "magic-value-comparison", "unused-self"]
 # Test support modules hold assertions and fixtures on behalf of test modules,
 # so they need the same test-only relaxations.
-"rust_prover_tools/unittests/*_support.py" = ["assert", "suspicious-subprocess-import", "subprocess-without-shell-equals-true", "too-many-arguments", "too-many-positional-arguments", "too-many-locals", "magic-value-comparison", "no-self-use"]
-"tests/*_support.py" = ["assert", "suspicious-subprocess-import", "subprocess-without-shell-equals-true", "too-many-arguments", "too-many-positional-arguments", "too-many-locals", "magic-value-comparison", "no-self-use"]
+"rust_prover_tools/unittests/*_support.py" = ["assert", "suspicious-subprocess-import", "subprocess-without-shell-equals-true", "too-many-parameters", "too-many-positional-parameters", "too-many-locals", "magic-value-comparison", "unused-self"]
+"tests/*_support.py" = ["assert", "suspicious-subprocess-import", "subprocess-without-shell-equals-true", "too-many-parameters", "too-many-positional-parameters", "too-many-locals", "magic-value-comparison", "unused-self"]
 # The smoke's shared runner deliberately starts the public console script, and
 # its manifest check is a test-support invariant rather than a CLI decision.
-"tests/kani_snapshot_smoke_support.py" = ["assert", "too-many-arguments", "too-many-positional-arguments"]
+"tests/kani_snapshot_smoke_support.py" = ["assert", "too-many-parameters", "too-many-positional-parameters"]
 "tests/kani_snapshot_smoke_runner.py" = ["suspicious-subprocess-import", "subprocess-without-shell-equals-true"]
 "tests/kani_snapshot_smoke_evidence.py" = ["assert"]
-"tests/kani_snapshot_smoke_commands.py" = ["assert", "suspicious-subprocess-import", "subprocess-without-shell-equals-true", "too-many-arguments", "too-many-positional-arguments"]
-"tests/integration/conftest.py" = ["assert", "suspicious-subprocess-import", "subprocess-without-shell-equals-true", "too-many-arguments", "too-many-positional-arguments"]
-"tests/steps/*.py" = ["assert", "suspicious-subprocess-import", "subprocess-without-shell-equals-true", "too-many-arguments", "too-many-positional-arguments", "magic-value-comparison", "no-self-use"]
+"tests/kani_snapshot_smoke_commands.py" = ["assert", "suspicious-subprocess-import", "subprocess-without-shell-equals-true", "too-many-parameters", "too-many-positional-parameters"]
+"tests/integration/conftest.py" = ["assert", "suspicious-subprocess-import", "subprocess-without-shell-equals-true", "too-many-parameters", "too-many-positional-parameters"]
+"tests/steps/*.py" = ["assert", "suspicious-subprocess-import", "subprocess-without-shell-equals-true", "too-many-parameters", "too-many-positional-parameters", "magic-value-comparison", "unused-self"]
 
 [tool.ruff.lint.flake8-import-conventions]
 # Declare the banned `from` imports.

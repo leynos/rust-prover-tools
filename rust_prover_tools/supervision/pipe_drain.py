@@ -123,7 +123,7 @@ class PipeDrain:
             )
         except BrokenPipeError:
             return True
-        except Exception as error:  # ruff: ignore[blind-except] - relayed
+        except Exception as error:  # ruff: ignore[catch-exception-or-base-exception] - relayed
             self.failure = error if self.failure is None else self.failure
             self.close()
             if config.on_failure is not None:

@@ -283,7 +283,7 @@ def closing_http_server(payload: bytes) -> cabc.Generator[int]:
 
         def log_message(
             self,
-            format: str,  # ruff: ignore[builtin-argument-shadowing]
+            format: str,  # ruff: ignore[builtin-parameter-shadowing]
             *args: object,
         ) -> None:
             """Silence the server's stderr access log."""

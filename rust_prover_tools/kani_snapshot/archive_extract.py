@@ -64,7 +64,7 @@ _TAR_STREAM_ERRORS: typ.Final[tuple[type[BaseException], ...]] = (
 
 
 # pylint: disable-next=too-many-arguments,too-many-positional-arguments
-def extract_archive(  # ruff: ignore[too-many-arguments] - one parameter per archive input
+def extract_archive(  # ruff: ignore[too-many-parameters] - one parameter per archive input
     archive_path: Path,
     destination: Path,
     *,

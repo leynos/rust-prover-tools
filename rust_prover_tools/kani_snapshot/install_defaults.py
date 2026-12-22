@@ -170,7 +170,7 @@ def _remaining_budget(
 
 
 # pylint: disable-next=too-many-arguments
-def probe_generation(  # ruff: ignore[too-many-arguments]
+def probe_generation(  # ruff: ignore[too-many-parameters]
     runtime: SnapshotRuntime,
     timeout_seconds: float | None = None,
     *,

@@ -277,7 +277,7 @@ async def settle_retaining_error(
     """
     try:
         return await running.settle(), None
-    except BaseException as error:  # ruff: ignore[blind-except] - retained
+    except BaseException as error:  # ruff: ignore[catch-exception-or-base-exception] - retained
         return running.settled_status, error
 
 

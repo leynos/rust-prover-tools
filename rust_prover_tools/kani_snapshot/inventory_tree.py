@@ -37,7 +37,7 @@ _MEMBER_PREVIEW: typ.Final[int] = 5
 
 
 # pylint: disable-next=too-many-arguments,too-many-positional-arguments
-def validate_tree(  # ruff: ignore[too-many-arguments] - one parameter per tree input
+def validate_tree(  # ruff: ignore[too-many-parameters] - one parameter per tree input
     inventory: SnapshotInventory,
     root: Path,
     *,

@@ -353,12 +353,12 @@ class Diagnostics:
         if jsonl_ok:
             try:
                 self.jsonl.write(record)
-            except Exception as error:  # ruff: ignore[blind-except] - retained
+            except Exception as error:  # ruff: ignore[catch-exception-or-base-exception] - retained
                 errors.append(error)
                 jsonl_ok = False
         try:
             self.human.write(record)
-        except Exception as error:  # ruff: ignore[blind-except] - retained
+        except Exception as error:  # ruff: ignore[catch-exception-or-base-exception] - retained
             errors.append(error)
         self._report(errors)
         if not jsonl_ok or isinstance(self.jsonl, NullSink):
@@ -378,7 +378,7 @@ class Diagnostics:
         for sink in sinks:
             try:
                 sink.flush()
-            except Exception as error:  # ruff: ignore[blind-except] - retained
+            except Exception as error:  # ruff: ignore[catch-exception-or-base-exception] - retained
                 errors.append(error)
         self._report(errors)
 

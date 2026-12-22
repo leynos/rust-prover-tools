@@ -173,7 +173,7 @@ def _resolve_release(
 
 # The public command needs one parameter per documented flag.
 # pylint: disable-next=too-many-arguments
-def verus_analyse_log(  # ruff: ignore[too-many-arguments] - one keyword per CLI flag
+def verus_analyse_log(  # ruff: ignore[too-many-parameters] - one keyword per CLI flag
     *,
     log: Path,
     expect_failure: str | None = None,

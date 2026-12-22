@@ -73,7 +73,7 @@ def run_within[T](
         """Run the operation and carry its result or failure back."""
         try:
             outcome.append((True, operation()))
-        except Exception as exc:  # ruff: ignore[blind-except] - transported
+        except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - transported
             outcome.append((False, exc))
 
     worker = threading.Thread(target=run, name=f"snapshot {phase}", daemon=True)

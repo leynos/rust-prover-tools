@@ -108,7 +108,7 @@ def _json_payload(
 
 # The public command needs one parameter per documented flag.
 # pylint: disable-next=too-many-arguments
-def audit_trust(  # ruff: ignore[too-many-arguments] - one keyword per CLI flag
+def audit_trust(  # ruff: ignore[too-many-parameters] - one keyword per CLI flag
     paths: typ.Annotated[list[Path], Parameter(help="Rust files to start from")],
     *,
     repo_root: typ.Annotated[

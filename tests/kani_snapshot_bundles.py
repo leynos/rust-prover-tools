@@ -180,7 +180,7 @@ def tar_bytes(files: dict[str, tuple[bytes, int]]) -> bytes:
 
 # One explicit argument per inventory field keeps call sites readable.
 # pylint: disable-next=too-many-arguments
-def tree_entry(  # ruff: ignore[too-many-arguments] - one inventory field each
+def tree_entry(  # ruff: ignore[too-many-parameters] - one inventory field each
     path: str,
     kind: str,
     mode: int,

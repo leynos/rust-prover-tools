@@ -29,7 +29,7 @@ pytestmark = pytest.mark.usefixtures("linux_x86_64_host")
 _HOSTED = ("0.67.0", "x86_64-unknown-linux-gnu")
 
 
-class DownloadReached(Exception):  # ruff: ignore[error-suffix-on-exception-name]
+class DownloadReached(Exception):  # ruff: ignore[exception-class-without-error-suffix]
     """Raised by the stub download to show the guard let the install proceed."""
 
 

@@ -178,7 +178,7 @@ def prepare_jsonl_destination(path: Path) -> int:
 # The offset is opening policy, so the keyword set stays flat rather than
 # growing a bundle whose only member is passed in by the two entry points.
 # pylint: disable-next=too-many-arguments
-def open_destinations(  # ruff: ignore[too-many-arguments] - one flat policy
+def open_destinations(  # ruff: ignore[too-many-parameters] - one flat policy
     stack: contextlib.ExitStack,
     sinks: DiagnosticSinks,
     *,
