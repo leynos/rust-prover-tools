@@ -38,10 +38,10 @@ if typ.TYPE_CHECKING:
     from .policy import ScopePolicy
 
 
-def _environment(command: LaunchCommand) -> bytes:
+def _environment(command: LaunchCommand, source: cabc.Mapping[str, str]) -> bytes:
     """Keep payload-only overrides away from the systemd-run bus connection."""
     env = command.env
-    values = {} if env and env.replace else dict(os.environ)
+    values = {} if env and env.replace else dict(source)
     if env:
         for name, value in env.values.items():
             if value is None:
@@ -64,11 +64,11 @@ def _identity(channel: socket.socket) -> int:
 class Running:
     """Own a private, single-use channel independently of launcher completion."""
 
-    def __init__(self, command: LaunchCommand) -> None:
+    def __init__(self, command: LaunchCommand, source: cabc.Mapping[str, str]) -> None:
         """Bind before submission so a fast helper cannot miss the listener."""
         self.task: asyncio.Task[int]
         self.recorder = PidRecorder()
-        self._env = _environment(command)
+        self._env = _environment(command, source)
         self._peer: socket.socket | None = None
         self._ready = False
         with contextlib.ExitStack() as stack:
@@ -171,6 +171,9 @@ class _Output:
 
     on_line: cabc.Callable[[OutputLine], None]
     clock: Clock = dc.field(default_factory=SystemClock)
+    environment: cabc.Mapping[str, str] = dc.field(
+        default_factory=lambda: os.environ, repr=False
+    )
 
 
 def start(
@@ -206,7 +209,7 @@ def start(
         The launcher pipes or consent channel cannot be created.
     """
     _priority(policy)
-    running = Running(attempt.command)
+    running = Running(attempt.command, output.environment)
     unit, token = identity
     argv = (
         "systemd-run",

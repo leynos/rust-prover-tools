@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import dataclasses as dc
 
-# The all-ones value represents infinity on the manager interface.
-_MAX = (1 << 64) - 2
-_US_PER_PERCENT = 10_000
+# The public contract accepts finite budgets only, including combined deadlines.
+_FINITE_LIMIT = (1 << 64) - 2
+_MAX_CPU_PERCENT = _FINITE_LIMIT * 100 // 1_000_000
 
 
 def _check(name: str, value: int, low: int, high: int) -> None:
@@ -47,13 +47,13 @@ class ScopePolicy:
 
     def __post_init__(self) -> None:
         """Check each setting and the combined nominal deadline before launch."""
-        _check("grace_us", self.grace_us, 1, _MAX)
-        _check("runtime_us", self.runtime_us, 1, _MAX - self.grace_us)
+        _check("grace_us", self.grace_us, 1, _FINITE_LIMIT)
+        _check("runtime_us", self.runtime_us, 1, _FINITE_LIMIT - self.grace_us)
         for field, low, high in (
-            ("cpu_percent", 1, _MAX // _US_PER_PERCENT),
-            ("memory_bytes", 1, _MAX),
-            ("swap_bytes", 0, _MAX),
-            ("tasks", 1, _MAX),
+            ("cpu_percent", 1, _MAX_CPU_PERCENT),
+            ("memory_bytes", 1, _FINITE_LIMIT),
+            ("swap_bytes", 0, _FINITE_LIMIT),
+            ("tasks", 1, _FINITE_LIMIT),
             ("io_weight", 1, 10_000),
             ("nice", -20, 19),
         ):
@@ -79,5 +79,5 @@ class ScopePolicy:
         ValueError
             The start time is invalid or addition overflows.
         """
-        _check("start_us", start_us, 0, _MAX - self.grace_us)
+        _check("start_us", start_us, 0, _FINITE_LIMIT - self.grace_us)
         return start_us + self.grace_us

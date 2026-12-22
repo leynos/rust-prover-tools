@@ -32,7 +32,19 @@ class Phase(enum.StrEnum):
 
 
 def phase(state: str) -> Phase:
-    """Map unfamiliar manager states to uncertainty."""
+    """Map unfamiliar manager states to uncertainty.
+
+    Parameters
+    ----------
+    state : str
+        Raw manager active state.
+
+    Returns
+    -------
+    Phase
+        Active maps to LIVE, deactivating to STOPPING, inactive and failed
+        to TERMINAL, and all other states to UNKNOWN.
+    """
     return {
         "active": Phase.LIVE,
         "deactivating": Phase.STOPPING,
@@ -56,12 +68,24 @@ class Snapshot:
 
     @property
     def failed(self) -> bool:
-        """Classify the failed terminal phase while retaining its raw state."""
+        """Classify the failed terminal phase while retaining its raw state.
+
+        Returns
+        -------
+        bool
+            True only for the manager state ``failed``.
+        """
         return self.state == "failed"
 
     @property
     def result_kind(self) -> ManagerResult:
-        """Classify the manager result without changing receipt evidence."""
+        """Classify the manager result without changing receipt evidence.
+
+        Returns
+        -------
+        ManagerResult
+            An empty result means UNKNOWN. Other values use from_raw.
+        """
         return ManagerResult.from_raw(self.result or None)
 
 

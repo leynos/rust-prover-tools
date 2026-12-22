@@ -6,6 +6,7 @@ Filter each row by boot, invocation, unit and the attempt time window.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses as dc
 import json
 import logging
@@ -25,6 +26,7 @@ if typ.TYPE_CHECKING:
 _INVALID_ROW = (ValueError, KeyError, TypeError)
 _LIMIT = 16384
 _COUNT = 32
+_RUNTIME = "Scope reached runtime time limit. Stopping."
 _FIELDS = "_BOOT_ID,USER_UNIT,USER_INVOCATION_ID,INVOCATION_ID,_COMM,MESSAGE"
 _KILL = re.compile(r"Killing process [0-9]+ \(.*\) with signal SIGKILL\.")
 
@@ -36,13 +38,13 @@ def _message(record: ScopeEvidence, line: str) -> str | None:
         timestamp = int(row["__MONOTONIC_TIMESTAMP"])
     except _INVALID_ROW:
         return None
-    if not record.started_us <= timestamp <= (record.inactive_us or 0):
-        return None
-    if row.get("_BOOT_ID") != record.boot.replace("-", ""):
-        return None
-    if row.get("USER_UNIT") != record.unit or row.get("_COMM") != "systemd":
-        return None
-    if not _matches_invocation(record, row):
+    if not all((
+        record.started_us <= timestamp <= (record.inactive_us or 0),
+        row.get("_BOOT_ID") == record.boot.replace("-", ""),
+        row.get("USER_UNIT") == record.unit,
+        row.get("_COMM") == "systemd",
+        _matches_invocation(record, row),
+    )):
         return None
     message = row.get("MESSAGE")
     return message if isinstance(message, str) else ""
@@ -57,7 +59,26 @@ def _matches_invocation(record: ScopeEvidence, row: dict[str, object]) -> bool:
 
 
 def filter_lines(record: ScopeEvidence, lines: cabc.Iterable[str]) -> ScopeEvidence:
-    """Retain a bounded extract and require positive manager stop evidence."""
+    """Retain a bounded extract and require positive manager stop evidence.
+
+    Parameters
+    ----------
+    record : ScopeEvidence
+        Attempt identity and monotonic observation window.
+    lines : Iterable[str]
+        JSON rows in journal order, capped at 32 rows and 16,384 UTF-8 bytes
+        including newlines. Invalid or unrelated rows still consume the budget.
+
+    Returns
+    -------
+    ScopeEvidence
+        Matched messages, stop evidence and completeness classification.
+
+    Raises
+    ------
+    UnicodeEncodeError
+        A supplied row cannot be encoded as UTF-8.
+    """
     messages = []
     remaining = _LIMIT
     truncated = False
@@ -84,10 +105,8 @@ def _attribute(
     if truncated:
         state = "truncated"
     prefix = record.unit + ": "
-    runtime = prefix + "Scope reached runtime time limit. Stopping." in messages
-    killed = any(
-        m.startswith(prefix) and _KILL.fullmatch(m[len(prefix) :]) for m in messages
-    )
+    runtime = prefix + _RUNTIME in messages
+    killed = any(_is_kill(prefix, m) for m in messages)
     return dc.replace(
         record,
         journal=tuple(messages),
@@ -97,8 +116,8 @@ def _attribute(
     )
 
 
-def _probe(record: ScopeEvidence) -> ScopeEvidence:
-    """Ask for one extra row to distinguish truncation from an exact fit."""
+def _query(record: ScopeEvidence, *selectors: str) -> tuple[list[str], bool]:
+    """Bound each read and report byte overflow without retaining the excess."""
     lines: list[str] = []
     remaining = _LIMIT
 
@@ -110,7 +129,81 @@ def _probe(record: ScopeEvidence) -> ScopeEvidence:
             if remaining >= 0:
                 lines.append(event.text)
 
-    spec = CommandSpec(
+    spec = _command(record, selectors, append)
+    result = run_command(spec)
+    if result.exit_code:
+        raise OSError(result.exit_code)
+    return lines, remaining < 0
+
+
+def _probe(record: ScopeEvidence) -> tuple[ScopeEvidence, list[str]]:
+    """Preserve the bounded tail before a second read can time out."""
+    lines, overflow = _query(
+        record, "--user-unit=" + record.unit, f"--lines={_COUNT + 1}"
+    )
+    extract = filter_lines(record, lines)
+    if overflow:
+        extract = dc.replace(extract, journal_state="truncated")
+    return extract, lines
+
+
+async def collect(record: ScopeEvidence) -> ScopeEvidence:
+    """Limit journal latency independently of the caller's settlement budget.
+
+    Parameters
+    ----------
+    record : ScopeEvidence
+        Attempt with a boot identifier and an upper time bound.
+
+    Returns
+    -------
+    ScopeEvidence
+        Unchanged when boot or inactive_us is falsy. A failed initial read
+        yields an unreadable journal. A failed supplement preserves the tail.
+
+    Raises
+    ------
+    asyncio.CancelledError
+        Cancellation propagates to the coordinator.
+    """
+    if not record.inactive_us or not record.boot:
+        return record
+    result = dc.replace(record, journal_state="unreadable")
+    # Keep the last successful read. Caller cancellation still propagates.
+    with contextlib.suppress(Exception):
+        async with asyncio.timeout(2):
+            result, lines = await asyncio.to_thread(_probe, record)
+            if result.journal_state == "truncated":
+                result = await asyncio.to_thread(_supplement, result, lines)
+    log_event(logging.getLogger(__name__), "scope.journal", state=result.journal_state)
+    return result
+
+
+def _supplement(record: ScopeEvidence, lines: list[str]) -> ScopeEvidence:
+    """Recover a displaced runtime row within the original capture limits."""
+    message = f"{record.unit}: {_RUNTIME}"
+    if message in record.journal:
+        return record
+    rows, _ = _query(
+        record,
+        "USER_UNIT=" + record.unit,
+        "_COMM=systemd",
+        "MESSAGE=" + message,
+        "--lines=1",
+    )
+    if not rows or _message(record, rows[0]) != message:
+        return record
+    extract = filter_lines(record, [rows[0], *lines])
+    return dc.replace(extract, journal_state="truncated")
+
+
+def _command(
+    record: ScopeEvidence,
+    selectors: tuple[str, ...],
+    append: cabc.Callable[[LineEvent], None],
+) -> CommandSpec:
+    """Use one boot, timeout and output format for both selectors."""
+    return CommandSpec(
         argv=(
             "journalctl",
             "--user",
@@ -118,28 +211,17 @@ def _probe(record: ScopeEvidence) -> ScopeEvidence:
             "--output=json",
             "--output-fields=" + _FIELDS,
             "--boot=" + record.boot.replace("-", ""),
-            "--user-unit=" + record.unit,
-            f"--lines={_COUNT + 1}",
+            *selectors,
         ),
         timeout_seconds=1,
         on_line=append,
         capture=False,
     )
-    result = run_command(spec)
-    if result.exit_code:
-        return dc.replace(record, journal_state="unreadable")
-    extract = filter_lines(record, lines)
-    return dc.replace(extract, journal_state="truncated") if remaining < 0 else extract
 
 
-async def collect(record: ScopeEvidence) -> ScopeEvidence:
-    """Limit journal latency independently of the caller's settlement budget."""
-    if not record.inactive_us or not record.boot:
-        return record
-    try:
-        async with asyncio.timeout(2):
-            result = await asyncio.to_thread(_probe, record)
-    except Exception:  # ruff: ignore[blind-except] - optional adapter; must preserve mandatory evidence
-        result = dc.replace(record, journal_state="unreadable")
-    log_event(logging.getLogger(__name__), "scope.journal", state=result.journal_state)
-    return result
+def _is_kill(prefix: str, message: str) -> bool:
+    """Only explicit kill notices for this scope establish escalation."""
+    return (
+        message.startswith(prefix)
+        and _KILL.fullmatch(message[len(prefix) :]) is not None
+    )

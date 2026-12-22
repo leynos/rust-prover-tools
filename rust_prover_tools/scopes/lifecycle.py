@@ -15,19 +15,21 @@ from pathlib import Path
 
 from rust_prover_tools.observability import log_event, operation_span
 
-from . import launcher, manager
-from .cancellation import _Cancellation
-from .decisions import Action, ManagerResult, Progress, Request
+from . import launcher, manager, settlement
+from .cancellation import _record_cancellation
+from .decisions import Action, Progress, Request
+from .execution import _classify_result
 from .execution import drive as _drive
 from .execution import shield as _shield
 from .manager import controls as _controls
 from .models import Callbacks, ScopeEvidence
 from .ports import _Ports
+from .storage import _Receipt
 
 if typ.TYPE_CHECKING:
     from rust_prover_tools.supervision.models import OutputLine
 
-    from .models import Classifier, Observer, ScopeAttempt
+    from .models import Cancellation, Classifier, Observer, ScopeAttempt
     from .policy import ScopePolicy
 
 
@@ -35,9 +37,13 @@ _LOG = logging.getLogger(__name__)
 
 
 @dc.dataclass
-class _Run(_Cancellation):
+class _Run(_Receipt):
     """Mutable operation state never escapes to a caller or another attempt."""
 
+    released: bool = False
+    cancelled: bool = False
+    recovering: bool = False
+    cancellation: Cancellation | None = None
     observer: Observer | None = None
     classify: Classifier | None = None
     bus: manager.Manager | None = None
@@ -79,74 +85,14 @@ class _Run(_Cancellation):
             self.held = await self.bus.acquire(r.unit, r.token, r.invocation)
         return self.held
 
-    async def wait_for_peer(self, running: launcher.Running) -> bool:
-        """Wait for an authenticated peer while checking cancellation."""
-        peer = asyncio.create_task(running.peer())
-        try:
-            while not peer.done():
-                if self.poll_cancellation():
-                    return False
-                if running.task.done():
-                    raise ConnectionError
-                await asyncio.wait({peer, running.task}, timeout=0.05)
-            await peer
-            return True
-        finally:
-            if not peer.done():
-                peer.cancel()
-                await asyncio.gather(peer, return_exceptions=True)
+    @staticmethod
+    def controls(facts: manager.Snapshot) -> tuple[set[str], int | None]:
+        """Read controllers at the coordinator's selected boundary."""
+        return _controls(facts)
 
-    async def consent(self, running: launcher.Running) -> None:
-        """Withhold execution until settings and membership agree with the receipt."""
-        if not await self.wait_for_peer(running):
-            return
-        held = await self.acquire()
-        if held is None:
-            message = "helper has no loaded scope"
-            raise RuntimeError(message)
-        facts = await held.read()
-        if manager.phase(facts.state) is not manager.Phase.LIVE:
-            message = "scope is not active"
-            raise RuntimeError(message)
-        controllers, memory = _controls(facts)
-        manager.Settings(self.record.policy).verify(facts.settings, controllers)
-        self.record = dc.replace(
-            self.record, invocation=facts.invocation, unit_memory_bytes=memory
-        )
-        if self.save() and not self.poll_cancellation():
-            running.release(facts.group)
-            self.released = True
-            self.event("consent")
-
-    def _launch(self, item: ScopeAttempt) -> launcher.Running:
-        """Only a synchronous exception guarantees no task was scheduled."""
-        r = self.record
-        identity = (r.unit, r.token)
-        try:
-            return self.ports.launch(
-                item, r.policy, identity=identity, output=launcher._Output(self.line)
-            )
-        except Exception:
-            self.record = dc.replace(r, submitted=False)
-            raise
-
-    async def execute(self, item: ScopeAttempt) -> None:
-        """Bound setup and monitoring independently of the final cleanup allowance."""
-        if self.poll_cancellation():
-            return
-        async with asyncio.timeout(10):
-            self.bus = await self.ports.connect()
-            if self.poll_cancellation():
-                return
-            self.record = dc.replace(self.record, submitted=True)
-            if self.progress().launch(published=self.save()) is Action.ABORT:
-                self.record = dc.replace(self.record, submitted=False)
-                return
-            self.event("launch")
-            self.running = self._launch(item)
-            await self.consent(self.running)
-        if self.released and self.held:
-            await self.monitor(self.running, self.held)
+    def remaining(self, deadline: float) -> float:
+        """Convert an injected monotonic deadline to an event-loop duration."""
+        return deadline - self.ports.clock() / 1e9
 
     def _runtime(self) -> float:
         """Return the monitoring allowance in event-loop seconds."""
@@ -156,15 +102,15 @@ class _Run(_Cancellation):
     async def monitor(self, running: launcher.Running, held: manager.Held) -> None:
         """Reserve settlement time for cleanup, including redirected descendants."""
         async with asyncio.timeout(self._runtime()):
-            while not await self._poll_monitor(running, held):
+            while not await self._observe_and_record(running, held):
                 await asyncio.sleep(0.05)
 
-    async def _poll_monitor(
+    async def _observe_and_record(
         self, running: launcher.Running, held: manager.Held
     ) -> bool:
         """Observe one turn, giving earlier attributable events precedence."""
         before = self.record
-        stopping = self.poll_cancellation()
+        stopping = _record_cancellation(self)
         if self.record.stops.request == Request.WATCHDOG:
             await self._collect_live(before)
         if stopping:
@@ -185,124 +131,22 @@ class _Run(_Cancellation):
         stops = live.stops.observe(self.record.stops.request)
         self.record = dc.replace(self.record, stops=stops)
 
-    async def _settle_unit(self, held: manager.Held) -> manager.Snapshot:
-        """Wait for descendants, stopping only on a failed or interrupted path."""
-        requested = False
-        while (
-            manager.phase((facts := await held.read()).state)
-            is not manager.Phase.TERMINAL
-        ):
-            stopping = not requested and self.request_cleanup()
-            if (
-                self.progress().active(stopping=stopping, requested=requested)
-                is Action.STOP
-            ):
-                requested = True
-                self.save()
-                if self.ports.reserve(self.path, "stop.requested"):
-                    self.event("stop")
-                    await held.stop()
-            await asyncio.sleep(0.05)
-        return facts
-
-    async def harvest(self, held: manager.Held) -> None:
-        """Persist the terminal observation before a possible failed-state reset."""
-        facts = await self._settle_unit(held)
-        self.record = dc.replace(
-            self.record,
-            invocation=facts.invocation,
-            manager=facts.result or None,
-            active_us=facts.active_us,
-            inactive_us=facts.inactive_us,
-            stops=self.record.stops.observe(oom=facts.result_kind is ManagerResult.OOM),
-        )
-        self.record = await self.ports.collect(self.record)
-        self.event(str(self.record.stops.cause or "harvest"))
-        action = self.progress().terminal(failed=facts.failed, published=self.save())
-        if action is Action.RESET and self.ports.reserve(self.path, "reset.requested"):
-            self.event("reset")
-            await held.reset()
-
-    async def reconcile(self) -> None:
-        """Keep querying until a late submission arrives or uncertainty remains."""
-        if self.progress().reconcile() is Action.CLEAN:
-            self.record = dc.replace(self.record, cleaned=True)
-            return
-        while not (held := await self.acquire()):
-            if self.progress().absent() is Action.CLEAN:
-                self.record = dc.replace(self.record, cleaned=True)
-                return
-            await asyncio.sleep(0.05)
-        await self.harvest(held)
-
-    async def settle(self) -> None:
-        """Reserve time for release, independent of the nominal runtime."""
-        if self.running:
-            self.running.close()
-        if self.cancelled:
-            self.poll_cancellation()
-        deadline = (
-            asyncio.get_running_loop().time() + 10 + (self.record.policy.grace_us / 1e6)
-        )
-        try:
-            async with asyncio.timeout_at(deadline - 3):
-                await self.reconcile()
-        except Exception as exc:  # ruff: ignore[blind-except] - boundary retains incomplete evidence
-            self.error("settlement", exc)
-        await self.reap(deadline)
-        if self.running and self.running.task.done():
-            self.save()
-        await self.unload(deadline)
-
-    async def unload(self, deadline: float) -> None:
-        """Require observed collection after dropping the hold."""
-        if self.held and self.bus:
-            async with asyncio.timeout_at(deadline):
-                await self.held.release()
-                while not await self.bus.absent(self.record.unit):
-                    await asyncio.sleep(0.05)
-                self.record = dc.replace(self.record, cleaned=True)
-
-    async def reap(self, deadline: float) -> None:
-        """Retain a completed status even after a manager failure."""
-        if self.running:
-            try:
-                async with asyncio.timeout_at(deadline - 2):
-                    status = await asyncio.shield(self.running.task)
-                self.record = dc.replace(self.record, status=status)
-            except Exception as exc:  # ruff: ignore[blind-except] - preserve manager evidence
-                self.error("launcher", exc)
-                self.running.task.cancel()
-                await asyncio.wait({self.running.task}, timeout=0.5)
-                status = self.running.recorder.settled_exit_code
-                self.record = dc.replace(self.record, status=status)
-
     async def finish(self) -> ScopeEvidence:
         """Revoke the hold, even when finalization fails."""
         try:
-            await self.settle()
+            await settlement.settle(self)
         except Exception as exc:  # ruff: ignore[blind-except] - record cleanup uncertainty
             self.error("release", exc)
         finally:
             if self.bus:
                 self.bus.close()
-        self.classify_result()
+        _classify_result(self)
         if self.cancelled:
-            self.poll_cancellation()
+            _record_cancellation(self)
         # A stale recovery has no authority to replace the original generation.
         if any((self.capture is not None, self.record.cleaned, self.held)):
-            self.save()
+            self.save()  # The caller still receives the in-memory error.
         return self.record
-
-    def classify_result(self) -> None:
-        """Give the adapter the finished observation and termination evidence."""
-        if self.classify and self.released:
-            try:
-                observation = self.observer.finish() if self.observer else None
-                verdict = self.classify(observation, self.record)
-                self.record = dc.replace(self.record, verifier=verdict)
-            except Exception as exc:  # ruff: ignore[blind-except] - external classifier
-                self.error("classification", exc)
 
 
 async def run_scoped(
@@ -378,7 +222,7 @@ async def recover_scope(receipt: Path) -> ScopeEvidence:
     record = ports.load(receipt)
     if record.cleaned:
         return record
-    run = _Run(receipt, record, ports=ports)
+    run = _Run(receipt, record, ports=ports, recovering=True)
     with operation_span(_LOG, "scope.recover"):
         return await _shield(run, _recover(run))
 

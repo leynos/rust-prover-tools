@@ -253,7 +253,7 @@ class _Receipt:
             stack.close()
         except OSError as exc:
             self.error("capture close", exc)
-            self.save()
+            self.save()  # Report closure errors without masking cancellation.
 
     def write_capture(self, line: OutputLine) -> None:
         """Write and flush one tagged output line independently of observers."""

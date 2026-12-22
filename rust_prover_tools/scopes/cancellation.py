@@ -1,6 +1,6 @@
 """Record reporter stop intent before the lifecycle drives manager effects.
 
-Receipt storage supplies durable evidence and error isolation for this policy.
+The coordinator supplies recovery intent separately from storage state.
 """
 
 from __future__ import annotations
@@ -12,51 +12,44 @@ import typing as typ
 from rust_prover_tools.observability import log_event
 
 from .decisions import Request
-from .storage import _Receipt
 
 if typ.TYPE_CHECKING:
-    from .models import Cancellation
+    from .lifecycle import _Run
 
 
-@dc.dataclass
-class _Cancellation(_Receipt):
-    """Keep local intent independent of manager attribution and caller status."""
+def _record_cancellation(run: _Run) -> bool:
+    """Record the first local signal independently of manager attribution."""
+    if run.record.stops.request:
+        return True
+    try:
+        request = run.cancelled
+        if not request and run.cancellation is not None:
+            request = run.cancellation()
+    except Exception as exc:  # ruff: ignore[blind-except] - stop when the caller fails
+        run.error("cancellation", exc)
+        run.cancellation = None
+        request = Request.EVIDENCE
+    return _record_request(run, request=request)
 
-    released: bool = dc.field(default=False, init=False)
-    cancellation: Cancellation | None = None
-    cancelled: bool = dc.field(default=False, init=False)
 
-    def poll_cancellation(self) -> bool:
-        """Record the first local signal independently of manager attribution."""
-        if self.record.stops.request:
-            return True
-        try:
-            request = self.cancelled
-            if not request and self.cancellation is not None:
-                request = self.cancellation()
-        except Exception as exc:  # ruff: ignore[blind-except] - stop when the caller fails
-            self.error("cancellation", exc)
-            self.cancellation = None
-            request = Request.EVIDENCE
-        return self.record_request(request=request)
+def _record_request(run: _Run, *, request: bool | Request | None) -> bool:
+    """Apply one observation without replacing the first cause."""
+    if not request and run.record.errors:
+        request = Request.EVIDENCE
+    if request:
+        reason = request if isinstance(request, Request) else Request.CANCEL
+        log_event(logging.getLogger(__name__), "scope.request", reason=reason.value)
+        run.record = dc.replace(
+            run.record,
+            stops=run.record.stops.observe(reason),
+            interrupted=reason == Request.CANCEL,
+        )
+    return bool(request or run.record.errors)
 
-    def record_request(self, *, request: bool | Request | None) -> bool:
-        """Apply one observation without replacing the first cause."""
-        if not request and self.record.errors:
-            request = Request.EVIDENCE
-        if request:
-            reason = request if isinstance(request, Request) else Request.CANCEL
-            log_event(logging.getLogger(__name__), "scope.request", reason=reason.value)
-            self.record = dc.replace(
-                self.record,
-                stops=self.record.stops.observe(reason),
-                interrupted=reason == Request.CANCEL,
-            )
-        return bool(request or self.record.errors)
 
-    def request_cleanup(self) -> bool:
-        """Stop an active workload after lost consent or cancellation."""
-        if self.released or self.record.stops.request:
-            return self.poll_cancellation()
-        reason = Request.CANCEL if self.capture is None else Request.EVIDENCE
-        return self.record_request(request=reason)
+def _request_cleanup(run: _Run, *, recovering: bool) -> bool:
+    """Stop an active workload after lost consent or cancellation."""
+    if run.released or run.record.stops.request:
+        return _record_cancellation(run)
+    reason = Request.CANCEL if recovering else Request.EVIDENCE
+    return _record_request(run, request=reason)

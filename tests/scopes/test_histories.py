@@ -70,12 +70,11 @@ def test_watchdog_order(
 ) -> None:
     """Compare live and terminal observations across the watchdog boundary."""
     script = install(monkeypatch, "monitor")
-    samples: list[str] = []
 
     async def collect(record: ScopeEvidence) -> ScopeEvidence:
         """Expose the runtime event either live or only after StopUnit."""
         await asyncio.sleep(0)
-        samples.append(script.state)
+        script.calls.append("observation:" + script.state)
         visible = order != "watchdog" or script.state == "inactive"
         return dc.replace(record, stops=record.stops.observe(runtime=visible))
 
@@ -86,6 +85,7 @@ def test_watchdog_order(
         if order == "runtime" and script.state == "active":
             script.state = "deactivating"
             return False
+        script.calls.append("watchdog")
         return Request.WATCHDOG
 
     lifecycle._Ports().collect = collect
@@ -93,4 +93,15 @@ def test_watchdog_order(
     expected = Cause.WATCHDOG if order == "watchdog" else Cause.RUNTIME
     assert record.stops.cause == expected, "incorrect first cause"
     assert record.stops.request == Request.WATCHDOG, "lost the local request"
-    assert samples[0] != "inactive", "must sample before dispatch"
+    events = [
+        e
+        for e in script.calls
+        if e.startswith(("watchdog", "observation:", "StopUnit"))
+    ]
+    expected_events = (["observation:deactivating"] if order == "runtime" else []) + [
+        "watchdog",
+        "observation:" + ("deactivating" if order == "runtime" else "active"),
+        "StopUnit",
+        "observation:inactive",
+    ]
+    assert events == expected_events, f"wrong stop/observation order for {order}"

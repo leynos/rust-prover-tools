@@ -71,6 +71,7 @@ class Script:
     done: asyncio.Event = dc.field(default_factory=asyncio.Event)
     identity: tuple[str, str] = ("", "")
     state: str = "active"
+    result: str = "success"
     callback: cabc.Callable[[OutputLine], None] | None = None
 
     async def lookup(self, unit: str) -> str | None:
@@ -92,7 +93,7 @@ class Script:
             "OOMPolicy": "kill",
         }
         return manager.Snapshot(
-            "inv", self.state, "success", 1, 2, "/owned", settings, self.identity[1]
+            "inv", self.state, self.result, 1, 2, "/owned", settings, self.identity[1]
         )
 
     async def send(self, method: str, unit: str) -> None:
@@ -125,6 +126,9 @@ class Script:
         self.gate.set()
         if self.event == "reset":
             self.state = "failed"
+            self.done.set()
+        if self.event == "oom":
+            self.state = "inactive"
             self.done.set()
         if self.event in {"capture", "observer"}:
             assert self.callback is not None, "launcher must install its output hook"
