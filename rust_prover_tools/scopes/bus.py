@@ -127,7 +127,7 @@ class Bus:
             _invalid()
 
     async def lookup(self, unit: str) -> str | None:
-        """Never load the unit while checking for collection."""
+        """Never load the unit. An owner mismatch invalidates this bus."""
         await self._check()
         return await self._call("GetUnit", unit)
 

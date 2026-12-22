@@ -1274,7 +1274,9 @@ receipt records the generated unit, ownership token, caller status, manager
 result, timing and cleanup. `output.log` contains bounded live lines. The
 observer and classifier are optional callbacks. A classifier returns
 `Verifier.PASS`, `Verifier.FAIL`, or `None`. The structured `ScopeEvidence`
-remains available when setup or settlement fails.
+remains available when setup or settlement fails. Use its `outcome` property
+for the decision and `journal_state` to check completeness. A truncated extract
+prioritizes recent messages and can include an earlier runtime notice.
 
 Check `evidence.stops.request` to distinguish a reporter stop from caller
 cancellation. An output capture or observer failure that triggers a stop records

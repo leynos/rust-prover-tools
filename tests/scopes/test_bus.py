@@ -9,7 +9,7 @@ from unittest import mock
 
 import pytest
 
-from rust_prover_tools.scopes import bus
+from rust_prover_tools.scopes import bus, manager
 
 if typ.TYPE_CHECKING:
     import socket
@@ -107,9 +107,17 @@ def test_error_authority(
         with pytest.raises(expected):
             connection._decode(method, connection.owner, reply)
     else:
-        assert connection._decode(method, connection.owner, reply) is None, (
-            "absence was not certified"
+        owner = mock.Mock(
+            sender="org.freedesktop.DBus",
+            message_type=MessageType.METHOD_RETURN,
+            body=[connection.owner],
         )
+        wire = mock.Mock(call=mock.AsyncMock(side_effect=[owner, reply]))
+        connection = bus.Bus(wire, owner=connection.owner)
+        session = manager.Session(connection)
+        assert asyncio.run(session.absent("unit.scope")), "absence was not certified"
+        assert not connection.lost, "lookup revoked authority"
+        assert not session.closed, "lookup closed the session"
 
 
 def test_owner_loss() -> None:

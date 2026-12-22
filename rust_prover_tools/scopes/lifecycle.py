@@ -21,7 +21,6 @@ from .decisions import Action, Progress, Request
 from .execution import _classify_result
 from .execution import drive as _drive
 from .execution import shield as _shield
-from .manager import controls as _controls
 from .models import Callbacks, ScopeEvidence
 from .ports import _Ports
 from .storage import _Receipt
@@ -84,11 +83,6 @@ class _Run(_Receipt):
             r = self.record
             self.held = await self.bus.acquire(r.unit, r.token, r.invocation)
         return self.held
-
-    @staticmethod
-    def controls(facts: manager.Snapshot) -> tuple[set[str], int | None]:
-        """Read controllers at the coordinator's selected boundary."""
-        return _controls(facts)
 
     def remaining(self, deadline: float) -> float:
         """Convert an injected monotonic deadline to an event-loop duration."""

@@ -20,7 +20,6 @@ from rust_prover_tools.scopes import (
     ScopeEvidence,
     Verifier,
     journal,
-    lifecycle,
     manager,
     recover_scope,
     run_scoped,
@@ -211,7 +210,7 @@ def install_wire(item: ScopeAttempt, monkeypatch: pytest.MonkeyPatch) -> Wire:
     monkeypatch.setattr(
         manager, "connect", mock.AsyncMock(side_effect=lambda: manager.Session(bus))
     )
-    monkeypatch.setattr(lifecycle, "_controls", lambda _: (set(), 4096))
+    monkeypatch.setattr(manager, "controls", lambda _: (set(), 4096))
     monkeypatch.setattr(storage, "time", mock.Mock(monotonic_ns=lambda: 100_000))
     monkeypatch.setattr(journal, "collect", collect)
     monkeypatch.setattr(storage, "publish", publish)

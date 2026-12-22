@@ -69,6 +69,12 @@ bounded by bytes and time. Runtime expiry requires a positive runtime-limit
 record. Kill escalation requires a positive kill record. Silence, generic
 timeout, and job OOM counters do not establish attribution.
 
+Read the tail newest first so the overflow row cannot displace the final kill
+notice. Present the matched messages in chronological order. The journal
+adapter recognizes manager text. The receipt combines the classified runtime
+and kill observations with existing stop evidence. A failed read logs only the
+stage and exception category.
+
 If per-process kills fill the journal tail, a second query selects the exact
 runtime message within the same overall timeout. Both reads check identity and
 time. The retained extract still fits 32 rows and 16,384 bytes. A failed

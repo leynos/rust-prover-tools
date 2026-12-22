@@ -915,6 +915,26 @@ redundant protocol ellipses and naming the controller path keeps the module at
 400 lines. This adds ten net code lines, bringing expenditure to 5,990 of
 6,000. Documentation and configuration totals are unchanged.
 
+### Preserve the newest manager observation
+
+The
+[review of 787084f](https://github.com/leynos/rust-prover-tools/pull/319#discussion_r5023126814)
+exposed a lost kill notice after a runtime notice and 31 unrelated rows. The
+regression failed with `lost escalation`. Read newest first and restore
+chronological order after filtering, including when supplementing the tail.
+Optional read failures now log their category. All 394 focused tests passed.
+
+Keep the approved command, path and receipt contracts. Project the immutable
+receipt through all 240 decision cases without adapter imports. Apply
+classified observations in the receipt. Successful absence queries leave
+session and bus authority intact. Owner loss still invalidates the bus. Inject
+controller reads through the existing private ports. Keep reference acquisition
+with the connection owner and reuse the receipt, settlement and journal
+boundaries. Sharing the receipt fixture and failed-command stream test and
+using direct defaults for stable ports limits the net increase to eight code
+lines. The cumulative expenditure is 5,998 of 6,000 code lines, 385 of 650
+documentation lines and 14 of 300 configuration lines.
+
 ## Revision note
 
 Initial draft incorporates the Wyvern survey and community review. The first
