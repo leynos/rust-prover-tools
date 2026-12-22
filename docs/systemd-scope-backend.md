@@ -83,6 +83,9 @@ journal observations so that concurrent output errors survive.
 
 ## Receipt and recovery
 
+Importing the decision and receipt types leaves the execution adapters
+unloaded. The package resolves `run_scoped` and `recover_scope` on access.
+
 `ScopeEvidence` is the public receipt record. Its `outcome` property projects
 the decision inputs into `Outcome`, which has no schema version, paths, boot
 identifier or journal text. Callers need those fields for recovery and

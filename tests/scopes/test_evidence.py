@@ -123,50 +123,35 @@ def test_truncated_message() -> None:
     assert result.journal == (RUNTIME,), "valid runtime evidence was lost"
 
 
-@pytest.mark.parametrize(("rows", "state"), [(32, "complete"), (33, "truncated")])
-def test_row_limit(rows: int, state: str) -> None:
-    """Keep the count boundary and discard the overflow witness row.
-
-    Parameters
-    ----------
-    rows : int
-        Number of matching rows supplied to the bounded filter.
-    state : str
-        Expected completeness classification.
-    """
-    result = journal.filter_lines(RECORD, [_line()] * rows)
-    assert result.journal_state == state, "journal row limit classification"
-    assert len(result.journal) == 32, "journal retained an overflow row"
-
-
-@pytest.mark.parametrize(("size", "state"), [(16384, "complete"), (16385, "truncated")])
-def test_byte_limit(monkeypatch: pytest.MonkeyPatch, size: int, state: str) -> None:
-    """Mark overflow only when the encoded row crosses the journal byte cap.
-
-    Parameters
-    ----------
-    monkeypatch : pytest.MonkeyPatch
-        Replace the bounded command runner with a controlled one-row stream.
-    size : int
-        Encoded bytes plus the newline charged by the collector.
-    state : str
-        Expected completeness classification.
-    """
-    base = _line()
-    line = base[:-1] + ',"padding":"' + ("x" * (size - len(base.encode()) - 14)) + '"}'
-    assert len(line.encode()) + 1 == size, (
-        "fixture did not reach requested byte boundary"
-    )
+@pytest.mark.parametrize(
+    ("rows", "size", "state"),
+    [
+        (32, 0, "complete"),
+        (33, 0, "truncated"),
+        (1, 16384, "complete"),
+        (1, 16385, "truncated"),
+    ],
+)
+def test_limits(
+    monkeypatch: pytest.MonkeyPatch, rows: int, size: int, state: str
+) -> None:
+    """Charge each row including its newline against both capture limits."""
+    line = _line().ljust(size - 1)
+    if size:
+        assert len(line.encode()) + 1 == size, "incorrect fixture boundary"
 
     def fake(spec: CommandSpec) -> CommandResult:
-        """Stream one row and complete the bounded command normally."""
+        """Stream the requested number of rows through the command boundary."""
         assert spec.on_line, "probe has no bounded row collector"
-        spec.on_line(cuprum.LineEvent("stdout", 0.0, line))
+        for _ in range(rows):
+            spec.on_line(cuprum.LineEvent("stdout", 0.0, line))
         return CommandResult(stdout="", stderr="", exit_code=0)
 
     monkeypatch.setattr(journal, "run_command", fake)
     result = asyncio.run(journal.collect(RECORD))
-    assert result.journal_state == state, "journal byte limit classification"
+    assert result.journal_state == state, "journal limit classification"
+    if not size:
+        assert len(result.journal) == 32, "journal retained an overflow row"
 
 
 @pytest.mark.parametrize("lookup", ["found", "single", "foreign", "failed", "timeout"])
