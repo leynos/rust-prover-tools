@@ -863,6 +863,42 @@ passed including three snapshots. Relative to `d907b86`, the changes add nine
 production lines and 38 test lines. Cumulative expenditure is 5,575 code lines
 with 425 remaining, 358 documentation lines and 14 configuration lines.
 
+### Formal review of 49f0b90
+
+The
+[resumed review](https://github.com/leynos/rust-prover-tools/pull/319#pullrequestreview-6451765229)
+identified two additional faults. A runtime message followed by 40 kills lost
+its cause. An observer failure during collection vanished when the older record
+replaced the newer one. Both failed before repair. The supplemental lookup is
+exact, bounded and identity checked. The returned journal fields merge into the
+live record. A failed supplemental command also lost the first read's kill
+evidence in a negative control. The truncated tail now survives that failure.
+Foreign invocation messages cannot establish expiry.
+
+Launch and settlement now operate on the same coordinator in separate modules.
+Cancellation uses a recovery flag independent of the capture stream. Preserve
+the public receipt and project decisions through `Outcome`. Removing public
+fields would break recovery callers. Keep constructor checks for finite budgets
+and combined deadlines, with CPU conversion for readback only in manager
+settings. Existing policy tests require pre-launch rejection.
+
+The 392 focused scope and policy cases passed, including three snapshots. Tests
+now cover manager OOM attribution without resource exhaustion, phase and result
+mappings, invalid attempts, immutable environment values, injected time and the
+order of watchdog, runtime and stop observations. Reusing the scripted manager
+and the bounded journal reader limits duplication. CodeScene flagged mean
+complexity in execution and journal handling. Separate helpers now isolate
+interruption publication, member checks and bounded query construction. The
+watchdog tests reuse the manager call transcript instead of wrapping dispatch.
+Relative to `49f0b90`, production including docstrings grew by 229 lines and
+tests by 176. The cumulative code count is 5,980 of 6,000 with 20 left.
+Documentation uses 377 lines and configuration remains 14 lines.
+
+The local review found that expiry of the shared timeout could still erase the
+tail. A delayed second query reproduced the lost escalation. The first extract
+now returns to the event loop before the second worker starts, under the same
+two-second deadline. All 23 evidence tests passed after repair.
+
 ## Revision note
 
 Initial draft incorporates the Wyvern survey and community review. The first

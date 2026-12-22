@@ -33,6 +33,12 @@ recheck identity while the reference is held. An unknown reply is not evidence
 that the unit is absent. Routine attempts request collection. Diagnostic
 attempts can retain a failed unit until evidence has been captured and reset.
 
+The execution module launches the helper and controls consent. Settlement
+handles stop, reset, reaping and release. Both operate on the same coordinator.
+Cancellation takes an explicit recovery flag, so a failed capture cannot turn
+an evidence error into a caller cancellation. Relative settlement timeouts
+share one injected monotonic deadline.
+
 ## Policy and result
 
 Runtime and stop grace are finite positive microsecond values. Optional CPU,
@@ -63,7 +69,20 @@ bounded by bytes and time. Runtime expiry requires a positive runtime-limit
 record. Kill escalation requires a positive kill record. Silence, generic
 timeout, and job OOM counters do not establish attribution.
 
+If per-process kills fill the journal tail, a second query selects the exact
+runtime message within the same overall timeout. Both reads check identity and
+time. The retained extract still fits 32 rows and 16,384 bytes. A failed
+supplemental command leaves the truncated tail intact. Settlement merges only
+journal observations so that concurrent output errors survive.
+
 ## Receipt and recovery
+
+`ScopeEvidence` is the public receipt record. Its `outcome` property projects
+the decision inputs into `Outcome`, which has no schema version, paths, boot
+identifier or journal text. Callers need those fields for recovery and
+inspection. Storage validates the version and restores typed values before the
+projection. Keeping the record separate from the decision avoids a second copy
+of every receipt field.
 
 The private `scope.json` sidecar is versioned. It records attempt and unit
 identity, policy, boot and monotonic times, capture path, caller and manager

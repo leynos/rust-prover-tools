@@ -18,6 +18,8 @@ from rust_prover_tools.observability import log_event
 from .manager import Snapshot
 
 if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
     from dbus_next import Message
     from dbus_next.aio import MessageBus
 
@@ -170,7 +172,7 @@ async def _auth_line(channel: socket.socket) -> str:
     raise ConnectionError
 
 
-async def open_wire() -> Bus:
+async def open_wire(*, environment: cabc.Mapping[str, str] | None = None) -> Bus:
     """Dispose of partial connections if authentication or pinning fails."""
     from dbus_next.aio import MessageBus
 
@@ -205,7 +207,7 @@ async def open_wire() -> Bus:
                 self._sock.close()
                 raise
 
-    address = _address()
+    address = _address(os.environ if environment is None else environment)
     async with asyncio.timeout(_CONNECT_SECONDS):
         connection = AsyncSocketBus(bus_address=address)
         await connection.establish()
@@ -218,11 +220,11 @@ async def open_wire() -> Bus:
         return wire
 
 
-def _address() -> str:
+def _address(environment: cabc.Mapping[str, str]) -> str:
     """Resolve the selected user bus without consulting a host bus."""
-    address = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    address = environment.get("DBUS_SESSION_BUS_ADDRESS")
     if not address:
-        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        runtime = environment.get("XDG_RUNTIME_DIR")
         if not runtime:
             message = "user bus address and runtime directory are unavailable"
             raise ConnectionError(message)

@@ -19,7 +19,19 @@ class ManagerResult(enum.StrEnum):
 
     @classmethod
     def from_raw(cls, value: str | None) -> ManagerResult:
-        """Keep unfamiliar present results distinct from absent evidence."""
+        """Classify one raw manager result while preserving unknown values.
+
+        Parameters
+        ----------
+        value : str or None
+            Raw systemd result property, or None when it was not observed.
+
+        Returns
+        -------
+        ManagerResult
+            UNKNOWN for None, SUCCESS for ``"success"``, OOM for
+            ``"oom-kill"``, and OTHER for every other string.
+        """
         if value is None:
             return cls.UNKNOWN
         return {"success": cls.SUCCESS, "oom-kill": cls.OOM}.get(value, cls.OTHER)

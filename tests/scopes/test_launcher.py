@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import itertools
+import json
 import sys
 import typing as typ
 from pathlib import Path
@@ -110,3 +111,13 @@ def _check_times(lines: list[OutputLine], timestamp: dt.datetime) -> None:
     for line in lines:
         assert line.timestamp_utc == timestamp, "wrong clock"
         assert line.elapsed_seconds == 3, "wrong elapsed time"
+
+
+def test_selected_environment() -> None:
+    """The launcher and bus must use their selected environment only."""
+    from rust_prover_tools.scopes import bus
+
+    source = {"XDG_RUNTIME_DIR": "/private"}
+    assert bus._address(source) == "unix:path=/private/bus", "unexpected bus"
+    encoded = launcher._environment(LaunchCommand(("true",)), source)
+    assert json.loads(encoded) == source, "host environment leaked"

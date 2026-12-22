@@ -5,12 +5,17 @@ from __future__ import annotations
 import asyncio
 import dataclasses as dc
 import json
+import time
+import typing as typ
 
 import cuprum
 import pytest
 
 from rust_prover_tools.commands import CommandResult, CommandSpec
 from rust_prover_tools.scopes import Cause, Request, ScopeEvidence, ScopePolicy, journal
+
+if typ.TYPE_CHECKING:
+    from pathlib import Path
 
 RECORD = ScopeEvidence(
     run="proof",
@@ -188,5 +193,57 @@ def test_byte_limit(monkeypatch: pytest.MonkeyPatch, size: int, state: str) -> N
         return CommandResult(stdout="", stderr="", exit_code=0)
 
     monkeypatch.setattr(journal, "run_command", fake)
-    result = journal._probe(RECORD)
+    result = asyncio.run(journal.collect(RECORD))
     assert result.journal_state == state, "journal byte limit classification"
+
+
+@pytest.mark.parametrize("lookup", ["found", "foreign", "failed", "timeout"])
+def test_runtime_before_kill_burst(
+    monkeypatch: pytest.MonkeyPatch, lookup: str
+) -> None:
+    """A full tail of kills cannot displace the positive runtime observation."""
+    rows = [_line()] + [_line(MESSAGE=KILL)] * 40
+
+    def query(spec: CommandSpec) -> CommandResult:
+        """Emulate journalctl filtering before it selects the newest rows."""
+        count = next(arg for arg in spec.argv if arg.startswith("--lines="))
+        matches = rows
+        if f"MESSAGE={RUNTIME}" in spec.argv:
+            if lookup == "timeout":
+                time.sleep(2.1)  # Exceed the shared deadline in the worker thread.
+            if lookup == "failed":
+                return CommandResult(stdout="", stderr="", exit_code=1)
+            matches = (
+                rows[:1] if lookup == "found" else [_line(USER_INVOCATION_ID="other")]
+            )
+        assert spec.on_line, "missing bounded journal receiver"
+        for row in matches[-int(count.split("=")[1]) :]:
+            spec.on_line(cuprum.LineEvent("stdout", 0.0, row))
+        return CommandResult(stdout="", stderr="", exit_code=0)
+
+    monkeypatch.setattr(journal, "run_command", query)
+    result = asyncio.run(journal.collect(RECORD))
+    expected = Cause.RUNTIME if lookup == "found" else None
+    assert result.stops.cause is expected, "incorrect runtime attribution"
+    assert result.escalated, "lost escalation"
+    assert KILL in result.journal, "lost kill evidence"
+    assert (RUNTIME in result.journal) == (lookup == "found"), "runtime message"
+    assert len(result.journal) <= 32, "unbounded extract"
+    assert result.journal_state == "truncated", "overflow must stay visible"
+
+
+def test_decision_queries(tmp_path: Path) -> None:
+    """Budget and progress queries never publish or dispatch manager actions."""
+    from unittest import mock
+
+    from rust_prover_tools.scopes import lifecycle
+
+    publish = mock.Mock()
+    ports = lifecycle._Ports(clock=lambda: 2_000_000_000, publish=publish)
+    held = mock.Mock()
+    run = lifecycle._Run(tmp_path, RECORD, ports=ports, held=held)
+    assert run.remaining(7) == 5, "deadline ignored the injected clock"
+    assert run.progress().known == bool(RECORD.invocation), "wrong identity"
+    assert run._runtime() > 0, "missing runtime allowance"
+    assert not held.mock_calls, "unexpected manager dispatch"
+    publish.assert_not_called()
