@@ -134,7 +134,7 @@ def _stalling_handler(
             self.wfile.flush()
             release.wait(10)
 
-        def log_message(self, format: str, *args: object) -> None:  # ruff: ignore[builtin-argument-shadowing]
+        def log_message(self, format: str, *args: object) -> None:  # ruff: ignore[builtin-parameter-shadowing]
             """Silence the server's stderr access log."""
 
     return StallingHandler

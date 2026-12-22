@@ -304,6 +304,6 @@ async def _cancelled_failure(task: asyncio.Task[typ.Any]) -> BaseException | Non
     try:
         with contextlib.suppress(asyncio.CancelledError):
             await task
-    except BaseException as error:  # ruff: ignore[blind-except] - retained
+    except BaseException as error:  # ruff: ignore[catch-exception-or-base-exception] - retained
         return error
     return None

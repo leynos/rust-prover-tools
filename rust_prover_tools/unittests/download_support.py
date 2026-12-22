@@ -390,5 +390,5 @@ class HopWorker:
         assert self._action is not None, "the worker must be given an action"
         try:
             self.value = self._action()
-        except BaseException as exc:  # ruff: ignore[blind-except] - reported to the test
+        except BaseException as exc:  # ruff: ignore[catch-exception-or-base-exception] - reported to the test
             self.error = exc

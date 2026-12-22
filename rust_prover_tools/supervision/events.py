@@ -251,7 +251,7 @@ def sample_record(*, run_id: str, sample: ResourceSample) -> dict[str, object]:
 
 
 # pylint: disable-next=too-many-arguments
-def heartbeat_record(  # ruff: ignore[too-many-arguments] - one field per record
+def heartbeat_record(  # ruff: ignore[too-many-parameters] - one field per record
     *,
     run_id: str,
     sample: ResourceSample,

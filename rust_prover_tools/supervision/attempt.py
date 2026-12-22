@@ -178,7 +178,7 @@ class AttemptSupervisor:
                         cgroup_start,
                     )
                     self._interrupted = (evidence, self._classify(evidence))
-                except Exception as secondary:  # ruff: ignore[blind-except] - noted
+                except Exception as secondary:  # ruff: ignore[catch-exception-or-base-exception] - noted
                     error.add_note(
                         f"reporting the interrupted attempt also failed: {secondary}"
                     )

@@ -109,7 +109,7 @@ async def await_waiter(
         return await waiter
     except asyncio.CancelledError:
         outcome.cancelled = True
-    except BaseException as error:  # ruff: ignore[blind-except] - retained
+    except BaseException as error:  # ruff: ignore[catch-exception-or-base-exception] - retained
         outcome.waiter_error = error
     return None
 

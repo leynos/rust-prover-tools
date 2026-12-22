@@ -97,7 +97,7 @@ def _collect(
         # replace the exception the caller needs to see.
         try:
             _abandon(process, tmp_path)
-        except BaseException as cleanup:  # ruff: ignore[blind-except] - preserve it
+        except BaseException as cleanup:  # ruff: ignore[catch-exception-or-base-exception] - preserve it
             error.add_note(f"abandoning the case also failed: {cleanup}")
         raise
     if process.returncode != 0:

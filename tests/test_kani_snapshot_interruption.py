@@ -149,7 +149,7 @@ def _install_and_report(
         attempting.set()
         install_snapshot(install_options(case), install_hooks(case))
         outcomes.put(active_generation(case))
-    except Exception as exc:  # ruff: ignore[blind-except] - the parent reports it
+    except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - the parent reports it
         outcomes.put(f"error:{type(exc).__name__}:{exc}")
 
 

@@ -147,7 +147,7 @@ class RunJournal:
         retained: Exception | None = None
         try:
             self._emit_finish(ledger.finished_at, report)
-        except Exception as error:  # ruff: ignore[blind-except] - retained
+        except Exception as error:  # ruff: ignore[catch-exception-or-base-exception] - retained
             retained = error
         self._write_report(report)
         latest = signum_of()
@@ -160,7 +160,7 @@ class RunJournal:
             report = self._assemble(ledger, started_at, expected)
             try:
                 self._emit_finish(ledger.finished_at, report)
-            except Exception as error:  # ruff: ignore[blind-except] - retained
+            except Exception as error:  # ruff: ignore[catch-exception-or-base-exception] - retained
                 if retained is None:
                     retained = error
             self._write_report(report)

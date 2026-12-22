@@ -188,7 +188,7 @@ def _apply_backend_overrides(
 
 # One sealed preparation policy; the keyword-only seams are all required.
 # pylint: disable-next=too-many-arguments
-def _prepare_kani_command(  # ruff: ignore[too-many-arguments]
+def _prepare_kani_command(  # ruff: ignore[too-many-parameters]
     options: KaniExecOptions,
     environment: cabc.Mapping[str, str],
     *,

@@ -58,7 +58,7 @@ __all__ = ("RUST_SUFFIX", "audit_tree", "resolve_repository_path")
 
 
 # The public entry point exposes one independent knob per audit policy.
-# ruff: ignore[too-many-arguments]
+# ruff: ignore[too-many-parameters]
 # pylint: disable-next=too-many-arguments
 def audit_tree(
     root: pathlib.Path,

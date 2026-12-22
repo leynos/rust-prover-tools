@@ -224,7 +224,7 @@ class SyntheticCaller(typ.NamedTuple):
 #: ``3.14`` a caller writes without quotes, which YAML hands over as a number
 #: rather than the string the shared workflow expects. It is compared, never
 #: used, and Ruff's ``math-constant`` suggestion would change the value.
-UNQUOTED_FLOAT: typ.Final[float] = 3.14  # ruff: ignore[math-constant]
+UNQUOTED_FLOAT: typ.Final[float] = 3.14  # ruff: ignore[hardcoded-math-constant]
 CALLERS: typ.Final[tuple[SyntheticCaller, ...]] = (
     # Omission is the only spelling that gets the shared workflow's default.
     SyntheticCaller("", None, SHARED_DEFAULT_PYTHON),

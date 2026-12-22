@@ -98,7 +98,7 @@ def install_after_barrier(
         barrier.wait(timeout=10)
         install_snapshot(install_options(case), install_hooks(case))
         outcomes.put(active_generation(case))
-    except Exception as exc:  # ruff: ignore[blind-except] - the parent reports it
+    except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - the parent reports it
         outcomes.put(f"error:{type(exc).__name__}:{exc}")
 
 
@@ -129,7 +129,7 @@ def install_and_stall_inside_setup(
             dc.replace(hooks, setup=stalling_setup),
         )
         outcomes.put(active_generation(case))
-    except Exception as exc:  # ruff: ignore[blind-except] - the parent reports it
+    except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - the parent reports it
         outcomes.put(f"error:{type(exc).__name__}:{exc}")
 
 
@@ -166,5 +166,5 @@ def repair_and_stall_before_publishing(
         try:
             install_snapshot(install_options(case), install_hooks(case))
             outcomes.put("repaired")
-        except Exception as exc:  # ruff: ignore[blind-except] - the parent reports it
+        except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - the parent reports it
             outcomes.put(f"error:{type(exc).__name__}:{exc}")
