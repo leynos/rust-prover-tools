@@ -7,12 +7,13 @@ import dataclasses as dc
 import json
 import time
 import typing as typ
+from unittest import mock
 
 import cuprum
 import pytest
 
 from rust_prover_tools.commands import CommandResult, CommandSpec
-from rust_prover_tools.scopes import Cause, Request, journal
+from rust_prover_tools.scopes import Cause, Request, journal, lifecycle
 
 from .test_decisions import RECORD
 
@@ -194,17 +195,14 @@ def test_runtime_before_kill_burst(lookup: str) -> None:
 
 def test_decision_queries(tmp_path: Path) -> None:
     """Budget and progress queries never publish or dispatch manager actions."""
-    from unittest import mock
-
-    from rust_prover_tools.scopes import lifecycle
-
     publish = mock.Mock()
     ports = lifecycle._Ports(clock=lambda: 2_000_000_000, publish=publish)
     held = mock.Mock()
-    run = lifecycle._Run(tmp_path, RECORD, ports=ports, held=held)
-    assert run.remaining(7) == 5, "deadline ignored the injected clock"
-    assert run.progress().known == bool(RECORD.invocation), "wrong identity"
+    receipt = lifecycle._Receipt(tmp_path, RECORD, ports)
+    run = lifecycle._Run(receipt, held=held)
+    assert receipt.remaining(7) == 5, "deadline ignored the injected clock"
+    assert receipt.progress().known == bool(RECORD.invocation), "wrong identity"
     assert run._runtime() > 0, "missing runtime allowance"
-    assert run.record.outcome == RECORD.outcome, "query changed the outcome"
+    assert run.receipt.record.outcome == RECORD.outcome, "query changed the outcome"
     assert not held.mock_calls, "unexpected manager dispatch"
     publish.assert_not_called()
