@@ -15,6 +15,7 @@ from .decisions import Action, ManagerResult
 
 if typ.TYPE_CHECKING:
     from .lifecycle import _Run
+    from .storage import _Receipt
 
 
 async def _stop_and_wait(run: _Run, held: manager.Held) -> manager.Snapshot:
@@ -45,7 +46,16 @@ async def _harvest(run: _Run, held: manager.Held) -> None:
         inactive_us=facts.inactive_us,
         stops=run.record.stops.observe(oom=facts.result_kind is ManagerResult.OOM),
     )
-    # A drain may have recorded a sink failure while the journal was read.
+    await _collect_journal(run)
+    run.event(str(run.record.stops.cause or "harvest"))
+    published = run.save()
+    action = run.progress().terminal(failed=facts.failed, published=published)
+    if action is Action.RESET:
+        await _reset(run, held)
+
+
+async def _collect_journal(run: _Receipt) -> None:
+    """Merge observations into the live receipt after a concurrent drain."""
     result = await run.ports.collect(run.record)
     run.record = dc.replace(
         run.record,
@@ -54,10 +64,11 @@ async def _harvest(run: _Run, held: manager.Held) -> None:
         stops=result.stops,
         escalated=result.escalated,
     )
-    run.event(str(run.record.stops.cause or "harvest"))
-    published = run.save()
-    action = run.progress().terminal(failed=facts.failed, published=published)
-    if action is Action.RESET and run.ports.reserve(run.path, "reset.requested"):
+
+
+async def _reset(run: _Receipt, held: manager.Held) -> None:
+    """Reserve the destructive dispatch before contacting the manager."""
+    if run.ports.reserve(run.path, "reset.requested"):
         run.event("reset")
         await held.reset()
 

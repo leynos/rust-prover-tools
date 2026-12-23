@@ -13,7 +13,7 @@ import logging
 import typing as typ
 from pathlib import Path
 
-from rust_prover_tools.observability import log_event, operation_span
+from rust_prover_tools.observability import operation_span
 
 from . import launcher, manager, settlement
 from .cancellation import _record_cancellation
@@ -49,15 +49,6 @@ class _Run(_Receipt):
     held: manager.Held | None = None
     running: launcher.Running | None = None
     sampled: bool = False
-    ports: _Ports = dc.field(default_factory=_Ports)
-
-    def _publish(self) -> None:
-        """Keep publication effects behind the private coordinator ports."""
-        self.ports.publish(self.path, self.record)
-
-    def event(self, state: str) -> None:
-        """Publish a bounded category without unit identifiers or payloads."""
-        log_event(_LOG, "scope.state", state=state, ordinal=self.record.ordinal)
 
     def progress(self) -> Progress:
         """Project the latest durable identity and submission knowledge."""
@@ -172,15 +163,24 @@ async def run_scoped(
         Caller cancellation, propagated after bounded settlement and attempted
         receipt publication. Storage failure can prevent publication.
     """
+    return await _run_scoped(_Ports(), attempt, policy, **callbacks)
+
+
+async def _run_scoped(
+    ports: _Ports,
+    attempt: ScopeAttempt,
+    policy: ScopePolicy,
+    **callbacks: typ.Unpack[Callbacks],
+) -> ScopeEvidence:
+    """Bind the execution environment once for a fresh attempt."""
     if callbacks.keys() - Callbacks.__annotations__.keys():
         message = "unknown scope callback"
         raise TypeError(message)
-    ports = _Ports()
     record = ports.prepare(attempt, policy)
     run = _Run(attempt.directory / "scope.json", record, ports=ports, **callbacks)
     with operation_span(_LOG, "scope.run"), contextlib.ExitStack() as stack:
         run.capture = stack.enter_context(
-            Path(record.capture).open("a", encoding="utf-8")
+            ports.open_capture(Path(record.capture), "a", encoding="utf-8")
         )
         try:
             await _shield(run, _drive(run, attempt))
@@ -212,7 +212,11 @@ async def recover_scope(receipt: Path) -> ScopeEvidence:
     asyncio.CancelledError
         Caller cancellation after the recovery settlement.
     """
-    ports = _Ports()
+    return await _recover_scope(_Ports(), receipt)
+
+
+async def _recover_scope(ports: _Ports, receipt: Path) -> ScopeEvidence:
+    """Use one environment throughout reconciliation."""
     record = ports.load(receipt)
     if record.cleaned:
         return record

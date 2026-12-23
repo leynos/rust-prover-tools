@@ -1,6 +1,6 @@
 # Deliver the shared systemd scope library backend (2.2.1)
 
-Status: APPROVED (6,000-line code exception authorized, review repairs pending)
+Status: APPROVED. EP-M0 through EP-M3 complete. Final review in progress.
 
 ## Purpose / big picture
 
@@ -479,6 +479,10 @@ host receipt and cannot qualify by simulation.
 - [x] 2026-12-21 UTC. EP-M2 establish ownership and bounded settlement.
 - [x] 2026-12-21 UTC. EP-M3 deliver evidence, documentation, and library smoke
       receipts.
+- [x] 2026-12-23 UTC. Completed review repairs through `6ad16fc` and validated
+      the full suite, rootless fixture and hosted CI. See Outcomes.
+- [x] 2026-12-23 UTC. Applied the subsequent private injection and test
+      documentation repairs. Verified all 394 focused cases.
 
 ## Surprises & discoveries
 
@@ -951,6 +955,37 @@ storage or journal. All 394 focused cases passed. Sharing the row and byte
 boundary stream and reusing the recovery subprocess limits the increase to one
 code line. Totals are 5,999 of 6,000 code lines, 388 of 650 documentation lines
 and 14 of 300 configuration lines.
+
+### Private execution inputs and review status
+
+The
+[assessment](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7967193705)
+confirmed EP-M0 through EP-M3 and both earlier architecture repairs at
+`6ad16fc`. Full gates passed with 4,207 tests, 27 skips, 26 snapshots and eight
+isolated cases.
+[CI](https://github.com/leynos/rust-prover-tools/actions/runs/51162951119)
+passed. The
+[next review](https://github.com/leynos/rust-prover-tools/pull/319#pullrequestreview-6481981767)
+requested structured boundary test documentation and narrower effect inputs.
+
+The 394 focused cases passed before refactoring. Changing tests first exposed
+39 failures before wiring the private ports. Scripted launches and recovery now
+supply their own ports behind unchanged public functions. Inject capture,
+priority observations, controller roots and the journal runner. The receipt
+owns publication and event logging. Journal merging and reset take only the
+receipt and required authority. Keep one connection owner through cancellation.
+Keep the raw outcome and receipt contracts, immutable command snapshot and
+single request promotion function. The fresh interpreter also checks that
+pathlib, systemd, dbus-next and supervision stay unloaded.
+
+All 394 focused cases passed again. Removing global patches, the file-open
+forwarder and duplicate publication methods offsets the new seams and parameter
+documentation. CodeScene flagged five launch arguments. Grouping priority with
+the existing launch inputs keeps four arguments. The 394 cases passed again.
+The lint gate caught an implicit process status encoding. Restore explicit
+ASCII decoding with replacement for non-ASCII names. The net reduction of four
+code lines brings totals to 5,994 of 6,000 code lines, 388 of 650 documentation
+lines and 14 of 300 configuration lines.
 
 ## Revision note
 

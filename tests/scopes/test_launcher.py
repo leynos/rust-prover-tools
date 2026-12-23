@@ -78,7 +78,7 @@ async def _drive(command: LaunchCommand, event: str) -> None:
         attempt,
         ScopePolicy(5_000_000, 1_000_000),
         identity=("test.scope", "owned"),
-        output=launcher._Output(lines.append, clock),
+        inputs=launcher._LaunchInputs(lines.append, clock),
     )
     try:
         async with asyncio.timeout(5):

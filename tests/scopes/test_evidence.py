@@ -80,13 +80,11 @@ def test_attribution() -> None:
 @pytest.mark.parametrize(
     "state", ["absent", "complete", "unreadable", "truncated", "failed"]
 )
-def test_probe(monkeypatch: pytest.MonkeyPatch, state: str) -> None:
+def test_probe(state: str) -> None:
     """Require a bounded command and preserve the original verdict.
 
     Parameters
     ----------
-    monkeypatch : pytest.MonkeyPatch
-        Substitute a bounded journal stream.
     state : str
         Expected evidence quality.
     """
@@ -106,8 +104,7 @@ def test_probe(monkeypatch: pytest.MonkeyPatch, state: str) -> None:
             spec.on_line(cuprum.LineEvent("stdout", 0.1, "x" * 100_000))
         return CommandResult(stdout="", stderr="", exit_code=int(state == "failed"))
 
-    monkeypatch.setattr(journal, "run_command", fake)
-    result = asyncio.run(journal.collect(RECORD))
+    result = asyncio.run(journal.collect(RECORD, _runner=fake))
     if state == "failed":
         assert result.stops.cause is None, "failed query attributed a stop"
         state = "unreadable"
@@ -132,10 +129,18 @@ def test_truncated_message() -> None:
         (1, 16385, "truncated"),
     ],
 )
-def test_limits(
-    monkeypatch: pytest.MonkeyPatch, rows: int, size: int, state: str
-) -> None:
-    """Charge each row including its newline against both capture limits."""
+def test_limits(rows: int, size: int, state: str) -> None:
+    """Charge each row including its newline against both capture limits.
+
+    Parameters
+    ----------
+    rows : int
+        Number of rows emitted by the injected command runner.
+    size : int
+        Bytes including the newline. Zero selects the row-count cases.
+    state : str
+        Expected completeness of the retained evidence.
+    """
     line = _line().ljust(size - 1)
     if size:
         assert len(line.encode()) + 1 == size, "incorrect fixture boundary"
@@ -147,17 +152,14 @@ def test_limits(
             spec.on_line(cuprum.LineEvent("stdout", 0.0, line))
         return CommandResult(stdout="", stderr="", exit_code=0)
 
-    monkeypatch.setattr(journal, "run_command", fake)
-    result = asyncio.run(journal.collect(RECORD))
+    result = asyncio.run(journal.collect(RECORD, _runner=fake))
     assert result.journal_state == state, "journal limit classification"
     if not size:
         assert len(result.journal) == 32, "journal retained an overflow row"
 
 
 @pytest.mark.parametrize("lookup", ["found", "single", "foreign", "failed", "timeout"])
-def test_runtime_before_kill_burst(
-    monkeypatch: pytest.MonkeyPatch, lookup: str
-) -> None:
+def test_runtime_before_kill_burst(lookup: str) -> None:
     """A full tail of kills cannot displace the positive runtime observation."""
     rows = [_line()] + [_line(MESSAGE=KILL)] * 40
     if lookup == "single":
@@ -180,8 +182,7 @@ def test_runtime_before_kill_burst(
             spec.on_line(cuprum.LineEvent("stdout", 0.0, row))
         return CommandResult(stdout="", stderr="", exit_code=0)
 
-    monkeypatch.setattr(journal, "run_command", query)
-    result = asyncio.run(journal.collect(RECORD))
+    result = asyncio.run(journal.collect(RECORD, _runner=query))
     expected = Cause.RUNTIME if found else None
     assert result.stops.cause is expected, "incorrect runtime attribution"
     assert result.escalated, "lost escalation"
