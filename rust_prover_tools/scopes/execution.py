@@ -78,7 +78,7 @@ async def drive(run: _Run, item: ScopeAttempt) -> ScopeEvidence:
     """
     try:
         await _execute(run, item)
-    except Exception as exc:  # ruff: ignore[blind-except] - transport or caller failure
+    except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - transport or caller failure
         run.error("execution", exc)
     if not run.released:
         run.record = dc.replace(run.record, setup_failed=not run.record.interrupted)
@@ -150,7 +150,7 @@ def _classify_result(run: _Run) -> None:
             observation = run.observer.finish() if run.observer else None
             verdict = run.classify(observation, run.record)
             run.record = dc.replace(run.record, verifier=verdict)
-        except Exception as exc:  # ruff: ignore[blind-except] - external classifier
+        except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - external classifier
             run.error("classification", exc)
 
 

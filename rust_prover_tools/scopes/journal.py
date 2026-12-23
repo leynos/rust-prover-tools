@@ -189,7 +189,7 @@ async def collect(
             result, lines = await asyncio.to_thread(_probe, record, _runner)
             if result.journal_state == "truncated":
                 result = await asyncio.to_thread(_supplement, result, lines, _runner)
-    except Exception as exc:  # ruff: ignore[blind-except] - optional evidence
+    except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - optional evidence
         log_event(logger, "scope.error", stage="journal", category=type(exc).__name__)
     log_event(logger, "scope.journal", state=result.journal_state)
     return result

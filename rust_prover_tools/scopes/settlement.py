@@ -96,7 +96,7 @@ async def settle(run: _Run) -> None:
     try:
         async with asyncio.timeout(run.remaining(deadline - 3)):
             await _reconcile(run)
-    except Exception as exc:  # ruff: ignore[blind-except] - boundary retains incomplete evidence
+    except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - boundary retains incomplete evidence
         run.error("settlement", exc)
     await _reap(run, deadline)
     if run.running and run.running.task.done():
@@ -121,7 +121,7 @@ async def _reap(run: _Run, deadline: float) -> None:
             async with asyncio.timeout(run.remaining(deadline - 2)):
                 status = await asyncio.shield(run.running.task)
             run.record = dc.replace(run.record, status=status)
-        except Exception as exc:  # ruff: ignore[blind-except] - preserve manager evidence
+        except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - preserve manager evidence
             run.error("launcher", exc)
             run.running.task.cancel()
             await asyncio.wait({run.running.task}, timeout=0.5)
