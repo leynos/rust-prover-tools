@@ -64,7 +64,7 @@ class _Run(_Receipt):
             return
         try:
             self.observer.line(line)
-        except Exception as exc:  # ruff: ignore[blind-except] - isolate caller callbacks
+        except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - isolate caller callbacks
             self.error("observer", exc)
             self.observer = None
 
@@ -120,7 +120,7 @@ class _Run(_Receipt):
         """Revoke the hold, even when finalization fails."""
         try:
             await settlement.settle(self)
-        except Exception as exc:  # ruff: ignore[blind-except] - record cleanup uncertainty
+        except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - record cleanup uncertainty
             self.error("release", exc)
         finally:
             if self.bus:
@@ -231,7 +231,7 @@ async def _recover(run: _Run) -> ScopeEvidence:
         try:
             async with asyncio.timeout(5):
                 run.bus = await run.ports.connect()
-        except Exception as exc:  # ruff: ignore[blind-except] - preserve receipt on unknown connection
+        except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - preserve receipt on unknown connection
             run.event("recovery-refused")
             run.error("reconnect", exc)
             return run.record

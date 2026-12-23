@@ -987,6 +987,21 @@ ASCII decoding with replacement for non-ASCII names. The net reduction of four
 code lines brings totals to 5,994 of 6,000 code lines, 388 of 650 documentation
 lines and 14 of 300 configuration lines.
 
+### Reconcile the current Ruff rules
+
+All local gates at `5420e04` passed, including 4,207 tests with 27 skips, 26
+snapshots and eight isolated cases. The
+[hosted lint run](https://github.com/leynos/rust-prover-tools/actions/runs/51372128539)
+tested the merge with `2fa279c`, which upgraded Ruff to 0.17.8. The 24 commits
+after `5debb37` replayed without conflicts. Only the surrounding Ruff rule
+names in the project configuration differed in the range comparison. The
+replayed tree matched the hosted merge tree exactly. The new locked Ruff
+reproduced nine renamed-rule errors. Updating those nine rule names preserved
+the exception boundaries and rationales. The focused check passed. Accounting
+against `2fa279c` still gives 5,995 code, 388 documentation and 14
+configuration lines. The prior recovery refs remain under
+`refs/recovery/319-5420`.
+
 ## Revision note
 
 Initial draft incorporates the Wyvern survey and community review. The first

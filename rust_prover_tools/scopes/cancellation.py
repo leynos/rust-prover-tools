@@ -25,7 +25,7 @@ def _record_cancellation(run: _Run) -> bool:
         request = run.cancelled
         if not request and run.cancellation is not None:
             request = run.cancellation()
-    except Exception as exc:  # ruff: ignore[blind-except] - stop when the caller fails
+    except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - stop when the caller fails
         run.error("cancellation", exc)
         run.cancellation = None
         request = Request.EVIDENCE
