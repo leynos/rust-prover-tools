@@ -8,12 +8,12 @@ from __future__ import annotations
 import dataclasses as dc
 import time
 import typing as typ
+from pathlib import Path
 
 from . import journal, launcher, manager, storage
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
-    from pathlib import Path
 
     from .models import ScopeAttempt, ScopeEvidence
     from .policy import ScopePolicy
@@ -31,6 +31,7 @@ class _Ports:
     )
     clock: cabc.Callable[[], int] = time.monotonic_ns
 
+    priority: launcher._PriorityInputs | None = None
     launch: cabc.Callable[..., launcher.Running] = launcher.start
     prepare: cabc.Callable[[ScopeAttempt, ScopePolicy], ScopeEvidence] = storage.prepare
     load: cabc.Callable[[Path], ScopeEvidence] = storage.load
@@ -41,3 +42,4 @@ class _Ports:
     controls: cabc.Callable[[manager.Snapshot], tuple[set[str], int | None]] = dc.field(
         default_factory=lambda: manager.controls
     )
+    open_capture: cabc.Callable[..., typ.TextIO] = Path.open

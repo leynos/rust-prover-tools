@@ -1,7 +1,4 @@
-"""Bind mutations to a held identity on one pinned manager connection.
-
-Translate policy units and effective settings at the lifecycle adapter boundary.
-"""
+"""Bind manager operations to held identities and verify scope settings."""
 
 from __future__ import annotations
 
@@ -19,7 +16,6 @@ if typ.TYPE_CHECKING:
 from .decisions import ManagerResult
 
 _US_PER_PERCENT = 10_000
-_CGROUP_ROOT = Path("/sys/fs/cgroup")
 
 
 class Phase(enum.StrEnum):
@@ -88,13 +84,17 @@ class Snapshot:
         return ManagerResult.from_raw(self.result or None)
 
 
-def controls(facts: Snapshot) -> tuple[set[str], int | None]:
+def controls(
+    facts: Snapshot, *, _root: Path = Path("/sys/fs/cgroup")
+) -> tuple[set[str], int | None]:
     """Read delegation and memory for the scope.
 
     Parameters
     ----------
     facts : Snapshot
         Current identity and control group from the held scope.
+    _root : Path
+        Cgroup filesystem root for the selected environment.
 
     Returns
     -------
@@ -108,7 +108,7 @@ def controls(facts: Snapshot) -> tuple[set[str], int | None]:
     ValueError
         The memory sample is malformed.
     """
-    group = _CGROUP_ROOT / facts.group.lstrip("/")
+    group = _root / facts.group.lstrip("/")
     subtree = group.parent / "cgroup.subtree_control"
     controllers = subtree.read_text(encoding="utf-8").split()
     try:

@@ -21,11 +21,15 @@ if typ.TYPE_CHECKING:
 
     from rust_prover_tools.supervision.models import OutputLine
 
+    from .ports import _Ports
+
 from rust_prover_tools.observability import log_event
 
 from .decisions import Cause, Request, Stops, Verifier
 from .models import ScopeAttempt, ScopeEvidence
 from .policy import ScopePolicy
+
+_LOG = logging.getLogger(__name__)
 
 
 def sync_directory(path: Path) -> None:
@@ -220,28 +224,25 @@ class _Receipt:
 
     path: Path
     record: ScopeEvidence
+    ports: _Ports
     capture: typ.TextIO | None = dc.field(default=None, init=False)
+
+    def event(self, state: str) -> None:
+        """Publish a bounded category without unit identifiers or payloads."""
+        log_event(_LOG, "scope.state", state=state, ordinal=self.record.ordinal)
 
     def error(self, stage: str, exc: BaseException) -> None:
         """Log only the stage and exception class to protect payloads."""
-        log_event(
-            logging.getLogger(__name__),
-            "scope.error",
-            stage=stage,
-            category=type(exc).__name__,
-        )
-        issue = f"{stage}: {type(exc).__name__}"
+        category = type(exc).__name__
+        log_event(_LOG, "scope.error", stage=stage, category=category)
+        issue = f"{stage}: {category}"
         if issue not in self.record.errors:
             self.record = dc.replace(self.record, errors=(*self.record.errors, issue))
-
-    def _publish(self) -> None:
-        """Dispatch publication through the receipt boundary."""
-        publish(self.path, self.record)
 
     def save(self) -> bool:
         """Record OSError and return False to veto consent if publication fails."""
         try:
-            self._publish()
+            self.ports.publish(self.path, self.record)
         except OSError as exc:
             self.error("receipt", exc)
             return False

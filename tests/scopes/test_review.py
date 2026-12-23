@@ -16,7 +16,6 @@ from rust_prover_tools.scopes import (
     Request,
     lifecycle,
     manager,
-    run_scoped,
     storage,
 )
 from rust_prover_tools.scopes.decisions import ManagerResult
@@ -30,15 +29,13 @@ from .test_library import install_wire, invocation
 from .test_lifecycle import POLICY, attempt, install
 
 
-def test_private_events(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_private_events(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """Live diagnostics expose bounded state and category fields only."""
-    script = install(monkeypatch, "observer")
+    script = install("observer")
     observer = mock.Mock()
     observer.line.side_effect = ValueError("private payload")
     with caplog.at_level("DEBUG"):
-        result = asyncio.run(run_scoped(attempt(tmp_path), POLICY, observer=observer))
+        result = asyncio.run(script.run(attempt(tmp_path), observer=observer))
     assert result.stops.request is Request.EVIDENCE, "missing explicit stop reason"
     assert not result.interrupted, "evidence stop became cancellation"
     assert script.calls.count("StopUnit") == 1, "wrong stop count"
@@ -131,24 +128,17 @@ def test_evidence_reason_roundtrip(tmp_path: Path) -> None:
 @pytest.mark.parametrize("event", ["denied", "lost", "retained", "limit", "unlimited"])
 def test_priority(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str) -> None:
     """Only a successful helper priority check may release the payload."""
-    import resource
-
     item = invocation(tmp_path, monkeypatch, "kani", event)
     install_wire(item, monkeypatch)
     limit = {"limit": 40, "unlimited": -1}.get(event, 0)
-    monkeypatch.setattr(resource, "getrlimit", lambda _: (limit, limit))
-    monkeypatch.setattr(lifecycle.launcher.os, "getpriority", lambda *_: 0)
-    read = Path.read_text
-
-    def status(path: Path, **options: str) -> str:
-        """Model effective-only and ambient capability sets without privileges."""
-        if path == Path("/proc/thread-self/status"):
-            return {"lost": "CapEff: 800000", "retained": "CapAmb: 800000"}.get(
-                event, "CapEff: 0"
-            )
-        return read(path, **options)
-
-    monkeypatch.setattr(Path, "read_text", status)
+    launcher = lifecycle.launcher
+    status = {"lost": "CapEff: 800000", "retained": "CapAmb: 800000"}.get(
+        event, "CapEff: 0"
+    )
+    inputs = launcher._PriorityInputs(
+        lambda: 0, lambda: launcher._capable(status), lambda: limit
+    )
+    ports = lifecycle._Ports(priority=inputs)
     helper = tmp_path / "helper.py"
     source = Path(lifecycle.launcher.__file__).with_name("helper.py")
     effect = "raise PermissionError" if event == "lost" else "pass"
@@ -158,7 +148,9 @@ def test_priority(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str) -
         encoding="utf-8",
     )
     monkeypatch.setattr(lifecycle.launcher, "__file__", str(helper))
-    result = asyncio.run(run_scoped(item, dc.replace(POLICY, nice=-1)))
+    result = asyncio.run(
+        lifecycle._run_scoped(ports, item, dc.replace(POLICY, nice=-1))
+    )
     refused = event in {"denied", "lost"}
     assert result.submitted == (event != "denied"), "wrong launch boundary"
     assert (tmp_path / "done").exists() != refused, "incorrect payload release"
@@ -168,9 +160,7 @@ def test_priority(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str) -
 
 
 @pytest.mark.parametrize("sample", ["123", None])
-def test_controls_isolated(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample: str | None
-) -> None:
+def test_controls_isolated(tmp_path: Path, sample: str | None) -> None:
     """Read controller and optional memory evidence from disposable files only."""
     from rust_prover_tools.scopes import manager
 
@@ -182,25 +172,22 @@ def test_controls_isolated(
     )
     if sample is not None:
         (group / "memory.current").write_text(sample, encoding="utf-8")
-    monkeypatch.setattr(manager, "_CGROUP_ROOT", root)
     facts = manager.Snapshot(
         "a", "active", "success", 1, 0, "/user/unit.scope", {}, "t"
     )
-    assert manager.controls(facts) == (
+    assert manager.controls(facts, _root=root) == (
         {"cpu", "memory", "pids"},
         123 if sample else None,
     ), "controller or memory evidence changed"
 
 
-def test_coordinator_uses_private_prepare_clock(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_coordinator_uses_private_prepare_clock(tmp_path: Path) -> None:
     """Use deterministic identity and boot inputs through a real coordinator."""
-    install(monkeypatch, "oom")
-    ports = lifecycle._Ports()
+    script = install("oom")
+    ports = script.ports
     inputs = storage._Inputs(lambda: 987000, lambda n: "a" * n, lambda: "boot")
     ports.prepare = lambda item, policy: storage.prepare(item, policy, _inputs=inputs)
-    record = asyncio.run(run_scoped(attempt(tmp_path), POLICY))
+    record = asyncio.run(script.run(attempt(tmp_path)))
     assert (record.started_us, record.boot, record.unit, record.token) == (
         987,
         "boot",
@@ -224,26 +211,22 @@ def test_priority_inputs() -> None:
     launcher._priority(dc.replace(POLICY, nice=-1), _inputs=inputs)
 
 
-def test_coordinator_oom_attribution(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_coordinator_oom_attribution(tmp_path: Path) -> None:
     """Preserve manager OOM through lifecycle settlement and public evidence."""
-    script = install(monkeypatch, "oom")
+    script = install("oom")
     script.result = "oom-kill"
-    record = asyncio.run(run_scoped(attempt(tmp_path), POLICY))
+    record = asyncio.run(script.run(attempt(tmp_path)))
     assert record.manager == "oom-kill", "raw result was lost"
     assert record.stops.cause is Cause.OOM, "missing OOM stop cause"
     assert record.outcome.primary is Primary.OOM, "wrong primary outcome"
 
 
-def test_journal_collect_preserves_concurrent_output_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_journal_collect_preserves_concurrent_output_error(tmp_path: Path) -> None:
     """Keep an observer error recorded when journal collection returns stale data."""
-    script = install(monkeypatch, "oom")
+    script = install("oom")
     observer = mock.Mock()
     observer.line.side_effect = ValueError("private observer text")
-    ports = lifecycle._Ports()
+    ports = script.ports
 
     async def collect(record: ScopeEvidence) -> ScopeEvidence:
         """Return a pre-error snapshot after invoking the live callback."""
@@ -253,5 +236,5 @@ def test_journal_collect_preserves_concurrent_output_error(
         return record
 
     ports.collect = collect
-    result = asyncio.run(run_scoped(attempt(tmp_path), POLICY, observer=observer))
+    result = asyncio.run(script.run(attempt(tmp_path), observer=observer))
     assert "observer: ValueError" in result.errors, "concurrent output error was lost"

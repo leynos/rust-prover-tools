@@ -166,11 +166,12 @@ async def _run(
 
 
 @dc.dataclass(frozen=True)
-class _Output:
-    """Bind the receiver to the clock used to timestamp its lines."""
+class _LaunchInputs:
+    """Bind the receiver to the launch environment and clock."""
 
     on_line: cabc.Callable[[OutputLine], None]
     clock: Clock = dc.field(default_factory=SystemClock)
+    priority: _PriorityInputs | None = None
     environment: cabc.Mapping[str, str] = dc.field(
         default_factory=lambda: os.environ, repr=False
     )
@@ -181,7 +182,7 @@ def start(
     policy: ScopePolicy,
     *,
     identity: tuple[str, str],
-    output: _Output,
+    inputs: _LaunchInputs,
 ) -> Running:
     """Start one systemd-run process with the attempt's literal arguments.
 
@@ -193,8 +194,8 @@ def start(
         Runtime controls and payload priority.
     identity : tuple[str, str]
         Unique unit name and private description token.
-    output : _Output
-        Line receiver and clock for UTC timestamps and elapsed time.
+    inputs : _LaunchInputs
+        Line receiver, clock, environment and private priority observations.
 
     Returns
     -------
@@ -208,8 +209,8 @@ def start(
     OSError
         The launcher pipes or consent channel cannot be created.
     """
-    _priority(policy)
-    running = Running(attempt.command, output.environment)
+    _priority(policy, _inputs=inputs.priority)
+    running = Running(attempt.command, inputs.environment)
     unit, token = identity
     argv = (
         "systemd-run",
@@ -229,12 +230,12 @@ def start(
         str(policy.nice),
         *attempt.command.argv,
     )
-    clock = output.clock
+    clock = inputs.clock
     config = DrainConfig(
         clock=clock.now,
         monotonic=clock.monotonic,
         max_line_bytes=8192,
-        on_line=lambda line: output.on_line(typ.cast("OutputLine", line)),
+        on_line=lambda line: inputs.on_line(typ.cast("OutputLine", line)),
         started=clock.monotonic(),
     )
     command = LaunchCommand(argv, attempt.command.cwd)
@@ -248,9 +249,12 @@ class PriorityDeniedError(PermissionError):
 
 def _can_raise_priority() -> bool:
     """Allow a capable launcher to proceed to the helper's kernel check."""
-    status = Path("/proc/thread-self/status").read_text(
-        encoding="ascii", errors="replace"
-    )
+    status = Path("/proc/thread-self/status")
+    return _capable(status.read_text(encoding="ascii", errors="replace"))
+
+
+def _capable(status: str) -> bool:
+    """Accept effective or ambient priority authority."""
     # CAP_SYS_NICE is bit 23 in the Linux capability ABI.
     return any(
         int(row.split()[1], 16) & (1 << 23)
@@ -259,24 +263,20 @@ def _can_raise_priority() -> bool:
     )
 
 
-@dc.dataclass
-class _PriorityInputs:
-    """Supply process priority observations without changing the public API."""
-
-    current: cabc.Callable[[], int] = dc.field(
-        default_factory=lambda: lambda: os.getpriority(os.PRIO_PROCESS, 0)
-    )
-    capable: cabc.Callable[[], bool] = dc.field(
-        default_factory=lambda: _can_raise_priority
-    )
-    limit: cabc.Callable[[], int] = dc.field(default_factory=lambda: _nice_limit)
-
-
 def _nice_limit() -> int:
     """Read the kernel soft priority limit through one private boundary."""
     import resource
 
     return resource.getrlimit(resource.RLIMIT_NICE)[0]
+
+
+@dc.dataclass
+class _PriorityInputs:
+    """Supply private priority observations."""
+
+    current: cabc.Callable[[], int] = lambda: os.getpriority(os.PRIO_PROCESS, 0)
+    capable: cabc.Callable[[], bool] = _can_raise_priority
+    limit: cabc.Callable[[], int] = _nice_limit
 
 
 def _priority(policy: ScopePolicy, *, _inputs: _PriorityInputs | None = None) -> None:

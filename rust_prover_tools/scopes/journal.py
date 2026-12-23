@@ -20,7 +20,11 @@ if typ.TYPE_CHECKING:
 
     from cuprum import LineEvent
 
+    from rust_prover_tools.commands import CommandResult
+
     from .models import ScopeEvidence
+
+    _Runner = cabc.Callable[[CommandSpec], CommandResult]
 
 _INVALID_ROW = (ValueError, KeyError, TypeError)
 _LIMIT = 16384
@@ -113,7 +117,9 @@ def _attribute(
     )
 
 
-def _query(record: ScopeEvidence, *selectors: str) -> tuple[list[str], bool]:
+def _query(
+    runner: _Runner, record: ScopeEvidence, *selectors: str
+) -> tuple[list[str], bool]:
     """Bound each read and report byte overflow without retaining the excess."""
     lines: list[str] = []
     remaining = _LIMIT
@@ -127,16 +133,20 @@ def _query(record: ScopeEvidence, *selectors: str) -> tuple[list[str], bool]:
                 lines.append(event.text)
 
     spec = _command(record, selectors, append)
-    result = run_command(spec)
+    result = runner(spec)
     if result.exit_code:
         raise OSError(result.exit_code)
     return lines, remaining < 0
 
 
-def _probe(record: ScopeEvidence) -> tuple[ScopeEvidence, list[str]]:
+def _probe(record: ScopeEvidence, runner: _Runner) -> tuple[ScopeEvidence, list[str]]:
     """Preserve the bounded tail before a second read can time out."""
     lines, overflow = _query(
-        record, "--user-unit=" + record.unit, f"--lines={_COUNT + 1}", "--reverse"
+        runner,
+        record,
+        "--user-unit=" + record.unit,
+        f"--lines={_COUNT + 1}",
+        "--reverse",
     )
     # Charge the newest rows first, then present matches chronologically.
     extract = filter_lines(record, lines)
@@ -145,19 +155,24 @@ def _probe(record: ScopeEvidence) -> tuple[ScopeEvidence, list[str]]:
     return dc.replace(extract, journal=extract.journal[::-1]), lines
 
 
-async def collect(record: ScopeEvidence) -> ScopeEvidence:
+async def collect(
+    record: ScopeEvidence, *, _runner: _Runner = run_command
+) -> ScopeEvidence:
     """Limit journal latency independently of the caller's settlement budget.
 
     Parameters
     ----------
     record : ScopeEvidence
         Attempt with a boot identifier and an upper time bound.
+    _runner : Callable
+        Private command runner for both reads.
 
     Returns
     -------
     ScopeEvidence
         Unchanged when boot or inactive_us is falsy. A failed initial read
         yields an unreadable journal. A failed supplement preserves the tail.
+        Both failures log the exception category without the message.
 
     Raises
     ------
@@ -171,21 +186,24 @@ async def collect(record: ScopeEvidence) -> ScopeEvidence:
     logger = logging.getLogger(__name__)
     try:
         async with asyncio.timeout(2):
-            result, lines = await asyncio.to_thread(_probe, record)
+            result, lines = await asyncio.to_thread(_probe, record, _runner)
             if result.journal_state == "truncated":
-                result = await asyncio.to_thread(_supplement, result, lines)
+                result = await asyncio.to_thread(_supplement, result, lines, _runner)
     except Exception as exc:  # ruff: ignore[blind-except] - optional evidence
         log_event(logger, "scope.error", stage="journal", category=type(exc).__name__)
     log_event(logger, "scope.journal", state=result.journal_state)
     return result
 
 
-def _supplement(record: ScopeEvidence, lines: list[str]) -> ScopeEvidence:
+def _supplement(
+    record: ScopeEvidence, lines: list[str], runner: _Runner
+) -> ScopeEvidence:
     """Recover a displaced runtime row within the original capture limits."""
     message = f"{record.unit}: {_RUNTIME}"
     if message in record.journal:
         return record
     rows, _ = _query(
+        runner,
         record,
         "USER_UNIT=" + record.unit,
         "_COMM=systemd",

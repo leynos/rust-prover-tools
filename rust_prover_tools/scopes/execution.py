@@ -107,7 +107,7 @@ async def _consent(run: _Run, running: launcher.Running) -> None:
     """Withhold execution until settings and membership agree with the receipt."""
     if not await _wait_for_peer(run, running):
         return
-    group = await _verify_member(run)
+    group = await _acquire_and_verify_member(run)
     if run.save() and not _record_cancellation(run):
         running.release(group)
         run.released = True
@@ -119,9 +119,8 @@ def _launch(run: _Run, item: ScopeAttempt) -> launcher.Running:
     r = run.record
     identity = (r.unit, r.token)
     try:
-        return run.ports.launch(
-            item, r.policy, identity=identity, output=launcher._Output(run.line)
-        )
+        inputs = launcher._LaunchInputs(run.line, priority=run.ports.priority)
+        return run.ports.launch(item, r.policy, identity=identity, inputs=inputs)
     except Exception:
         run.record = dc.replace(r, submitted=False)
         raise
@@ -163,7 +162,7 @@ def _publish_interruption(run: _Run) -> None:
         run.save()  # Preserve cancellation even on a failed final write.
 
 
-async def _verify_member(run: _Run) -> str:
+async def _acquire_and_verify_member(run: _Run) -> str:
     """Capture the verified incarnation and return its expected cgroup."""
     held = await run.acquire()
     if held is None:

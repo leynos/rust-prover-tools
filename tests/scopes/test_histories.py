@@ -8,10 +8,10 @@ import typing as typ
 
 import pytest
 
-from rust_prover_tools.scopes import lifecycle, recover_scope, run_scoped, storage
+from rust_prover_tools.scopes import lifecycle, storage
 from rust_prover_tools.scopes.decisions import Cause, Request
 
-from .test_lifecycle import POLICY, Script, attempt, install
+from .test_lifecycle import Script, attempt, install
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -25,7 +25,7 @@ def test_restart_after_dispatch(
 ) -> None:
     """Restart at the send boundary with no acknowledgement in the receipt."""
     reset = method == "ResetFailedUnit"
-    first = install(monkeypatch, "reset" if reset else "late")
+    first = install("reset" if reset else "late")
     item = dc.replace(attempt(tmp_path), diagnostic=reset)
     path = item.directory / "scope.json"
     prefix: list[bytes] = []
@@ -39,12 +39,12 @@ def test_restart_after_dispatch(
         await Script.send(first, operation, unit)
 
     monkeypatch.setattr(first, "send", lose)
-    result = asyncio.run(run_scoped(item, POLICY))
+    result = asyncio.run(first.run(item))
     assert result.submitted, "launch intent was lost"
     assert result.errors, "dispatch failure went unrecorded"
     assert len(prefix) == 1, "expected one original dispatch"
     path.write_bytes(prefix[0])
-    second = install(monkeypatch, "restart")
+    second = install("restart")
     second.identity = first.identity
 
     async def inspect(unit: str) -> manager.Snapshot:
@@ -57,7 +57,7 @@ def test_restart_after_dispatch(
         return await Script.inspect(second, unit)
 
     monkeypatch.setattr(second, "inspect", inspect)
-    recovered = asyncio.run(recover_scope(path))
+    recovered = asyncio.run(lifecycle._recover_scope(second.ports, path))
     assert "RefUnit" in second.calls, "restart did not acquire the unit"
     assert "UnrefUnit" in second.calls, "restart leaked its reference"
     assert method not in second.calls, "restart replayed an uncertain dispatch"
@@ -65,11 +65,9 @@ def test_restart_after_dispatch(
 
 
 @pytest.mark.parametrize("order", ["runtime", "tie", "watchdog"])
-def test_watchdog_order(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, order: str
-) -> None:
+def test_watchdog_order(tmp_path: Path, order: str) -> None:
     """Compare live and terminal observations across the watchdog boundary."""
-    script = install(monkeypatch, "monitor")
+    script = install("monitor")
 
     async def collect(record: ScopeEvidence) -> ScopeEvidence:
         """Expose the runtime event either live or only after StopUnit."""
@@ -88,8 +86,8 @@ def test_watchdog_order(
         script.calls.append("watchdog")
         return Request.WATCHDOG
 
-    lifecycle._Ports().collect = collect
-    record = asyncio.run(run_scoped(attempt(tmp_path), POLICY, cancellation=request))
+    script.ports.collect = collect
+    record = asyncio.run(script.run(attempt(tmp_path), cancellation=request))
     expected = Cause.WATCHDOG if order == "watchdog" else Cause.RUNTIME
     assert record.stops.cause == expected, "incorrect first cause"
     assert record.stops.request == Request.WATCHDOG, "lost the local request"
