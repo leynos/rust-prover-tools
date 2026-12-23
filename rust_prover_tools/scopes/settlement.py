@@ -11,54 +11,57 @@ import typing as typ
 
 from . import manager
 from .cancellation import _record_cancellation, _request_cleanup
-from .decisions import Action, ManagerResult
+from .decisions import Action, ManagerResult, Progress
 
 if typ.TYPE_CHECKING:
+    from . import launcher
     from .lifecycle import _Run
     from .storage import _Receipt
 
 
 async def _stop_and_wait(run: _Run, held: manager.Held) -> manager.Snapshot:
     """Wait for descendants, stopping only on a failed or interrupted path."""
+    receipt = run.receipt
     requested = False
     while (
         manager.phase((facts := await held.read()).state) is not manager.Phase.TERMINAL
     ):
         stopping = not requested and _request_cleanup(run, recovering=run.recovering)
-        if run.progress().active(stopping=stopping, requested=requested) is Action.STOP:
+        if Progress.active(stopping=stopping, requested=requested) is Action.STOP:
             requested = True
-            run.save()  # A failed write cannot veto an owned safety stop.
-            if run.ports.reserve(run.path, "stop.requested"):
-                run.event("stop")
+            receipt.save()  # A failed write cannot veto an owned safety stop.
+            if receipt.ports.reserve(receipt.path, "stop.requested"):
+                receipt.event("stop")
                 await held.stop()
         await asyncio.sleep(0.05)
     return facts
 
 
-async def _harvest(run: _Run, held: manager.Held) -> None:
+async def _harvest(
+    receipt: _Receipt, held: manager.Held, facts: manager.Snapshot
+) -> None:
     """Persist the terminal observation before a possible failed-state reset."""
-    facts = await _stop_and_wait(run, held)
-    run.record = dc.replace(
-        run.record,
+    receipt.record = dc.replace(
+        receipt.record,
         invocation=facts.invocation,
         manager=facts.result or None,
         active_us=facts.active_us,
         inactive_us=facts.inactive_us,
-        stops=run.record.stops.observe(oom=facts.result_kind is ManagerResult.OOM),
+        stops=receipt.record.stops.observe(oom=facts.result_kind is ManagerResult.OOM),
     )
-    await _collect_journal(run)
-    run.event(str(run.record.stops.cause or "harvest"))
-    published = run.save()
-    action = run.progress().terminal(failed=facts.failed, published=published)
+    await _collect_journal(receipt)
+    receipt.event(str(receipt.record.stops.cause or "harvest"))
+    published = receipt.save()
+    action = receipt.progress().terminal(failed=facts.failed, published=published)
     if action is Action.RESET:
-        await _reset(run, held)
+        await _reset(receipt, held)
 
 
-async def _collect_journal(run: _Receipt) -> None:
+async def _collect_journal(receipt: _Receipt) -> None:
     """Merge observations into the live receipt after a concurrent drain."""
-    result = await run.ports.collect(run.record)
-    run.record = dc.replace(
-        run.record,
+    result = await receipt.ports.collect(receipt.record)
+    receipt.record = dc.replace(
+        receipt.record,
         journal=result.journal,
         journal_state=result.journal_state,
         stops=result.stops,
@@ -66,24 +69,25 @@ async def _collect_journal(run: _Receipt) -> None:
     )
 
 
-async def _reset(run: _Receipt, held: manager.Held) -> None:
+async def _reset(receipt: _Receipt, held: manager.Held) -> None:
     """Reserve the destructive dispatch before contacting the manager."""
-    if run.ports.reserve(run.path, "reset.requested"):
-        run.event("reset")
+    if receipt.ports.reserve(receipt.path, "reset.requested"):
+        receipt.event("reset")
         await held.reset()
 
 
 async def _reconcile(run: _Run) -> None:
     """Keep querying until a late submission arrives or uncertainty remains."""
-    if run.progress().reconcile() is Action.CLEAN:
-        run.record = dc.replace(run.record, cleaned=True)
-        return
-    while not (held := await run.acquire()):
-        if run.progress().absent() is Action.CLEAN:
-            run.record = dc.replace(run.record, cleaned=True)
+    receipt = run.receipt
+    while receipt.progress().reconcile() is not Action.CLEAN:
+        if held := await run.acquire():
+            facts = await _stop_and_wait(run, held)
+            await _harvest(receipt, held, facts)
             return
+        if receipt.progress().absent() is Action.CLEAN:
+            break
         await asyncio.sleep(0.05)
-    await _harvest(run, held)
+    receipt.record = dc.replace(receipt.record, cleaned=True)
 
 
 async def settle(run: _Run) -> None:
@@ -92,38 +96,38 @@ async def settle(run: _Run) -> None:
         run.running.close()
     if run.cancelled:
         _record_cancellation(run)
-    deadline = run.ports.clock() / 1e9 + 10 + (run.record.policy.grace_us / 1e6)
+    receipt = run.receipt
+    deadline = receipt.ports.clock() / 1e9 + 10 + receipt.record.policy.grace_us / 1e6
     try:
-        async with asyncio.timeout(run.remaining(deadline - 3)):
+        async with asyncio.timeout(receipt.remaining(deadline - 3)):
             await _reconcile(run)
     except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - boundary retains incomplete evidence
-        run.error("settlement", exc)
-    await _reap(run, deadline)
-    if run.running and run.running.task.done():
-        run.save()  # Release the reference even if status publication fails.
+        receipt.error("settlement", exc)
+    if run.running:
+        await _reap(receipt, run.running, deadline)
     await _unload(run, deadline)
 
 
 async def _unload(run: _Run, deadline: float) -> None:
     """Require observed collection after dropping the hold."""
     if run.held and run.bus:
-        async with asyncio.timeout(run.remaining(deadline)):
+        async with asyncio.timeout(run.receipt.remaining(deadline)):
             await run.held.release()
-            while not await run.bus.absent(run.record.unit):
+            while not await run.bus.absent(run.receipt.record.unit):
                 await asyncio.sleep(0.05)
-            run.record = dc.replace(run.record, cleaned=True)
+            run.receipt.record = dc.replace(run.receipt.record, cleaned=True)
 
 
-async def _reap(run: _Run, deadline: float) -> None:
+async def _reap(receipt: _Receipt, running: launcher.Running, deadline: float) -> None:
     """Retain a completed status even after a manager failure."""
-    if run.running:
-        try:
-            async with asyncio.timeout(run.remaining(deadline - 2)):
-                status = await asyncio.shield(run.running.task)
-            run.record = dc.replace(run.record, status=status)
-        except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - preserve manager evidence
-            run.error("launcher", exc)
-            run.running.task.cancel()
-            await asyncio.wait({run.running.task}, timeout=0.5)
-            status = run.running.recorder.settled_exit_code
-            run.record = dc.replace(run.record, status=status)
+    try:
+        async with asyncio.timeout(receipt.remaining(deadline - 2)):
+            status = await asyncio.shield(running.task)
+    except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - preserve manager evidence
+        receipt.error("launcher", exc)
+        running.task.cancel()
+        await asyncio.wait({running.task}, timeout=0.5)
+        status = running.recorder.settled_exit_code
+    receipt.record = dc.replace(receipt.record, status=status)
+    if running.task.done():
+        receipt.save()  # Release the reference even if status publication fails.

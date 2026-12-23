@@ -1002,6 +1002,27 @@ against `2fa279c` still gives 5,995 code, 388 documentation and 14
 configuration lines. The prior recovery refs remain under
 `refs/recovery/319-5420`.
 
+### Separate the receipt from manager authority
+
+At `185f72a`,
+[CI](https://github.com/leynos/rust-prover-tools/actions/runs/51381557033) and
+all local gates passed with 4,207 tests, 27 skips, 26 snapshots and eight
+rootless cases. The
+[assessment](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-8000484732)
+and
+[architecture reconciliation](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-8000544967)
+confirmed the two warnings were addressed and requested a separate receipt.
+
+Replace inheritance with one receipt held by the coordinator. Publication,
+request recording and terminal harvesting accept the receipt independently of
+the connection owner. Reaping receives only the receipt, launcher and deadline.
+The coordinator retains the manager connection and held reference. The focused
+query test failed on the old constructor and passed after the split. All 394
+focused cases passed. Sharing the reap result update and removing redundant
+factories kept the increase to four lines. Totals against `2fa279c` are 5,999
+of 6,000 code lines, 388 of 650 documentation lines and 14 of 300 configuration
+lines.
+
 ## Revision note
 
 Initial draft incorporates the Wyvern survey and community review. The first

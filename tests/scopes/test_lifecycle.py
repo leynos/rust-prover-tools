@@ -169,9 +169,8 @@ def install(event: str) -> Script:
         script.task = asyncio.create_task(script.wait())
         return script
 
-    connect = mock.AsyncMock(side_effect=lambda: manager.Session(script))
     ports = script.ports
-    ports.connect = connect
+    ports.connect = mock.AsyncMock(side_effect=lambda: manager.Session(script))
     ports.launch = mock.Mock(side_effect=launch)
     ports.collect = mock.AsyncMock(side_effect=lambda row: row)
     ports.controls = lambda _: (set(), 1)

@@ -17,7 +17,7 @@ from rust_prover_tools.observability import operation_span
 
 from . import launcher, manager, settlement
 from .cancellation import _record_cancellation
-from .decisions import Action, Progress, Request
+from .decisions import Action, Request
 from .execution import _classify_result
 from .execution import drive as _drive
 from .execution import shield as _shield
@@ -36,9 +36,10 @@ _LOG = logging.getLogger(__name__)
 
 
 @dc.dataclass
-class _Run(_Receipt):
+class _Run:
     """Mutable operation state never escapes to a caller or another attempt."""
 
+    receipt: _Receipt
     released: bool = False
     cancelled: bool = False
     recovering: bool = False
@@ -50,38 +51,27 @@ class _Run(_Receipt):
     running: launcher.Running | None = None
     sampled: bool = False
 
-    def progress(self) -> Progress:
-        """Project the latest durable identity and submission knowledge."""
-        r = self.record
-        return Progress(
-            submitted=r.submitted, known=bool(r.invocation), diagnostic=r.diagnostic
-        )
-
     def line(self, line: OutputLine) -> None:
         """Keep draining both pipes even when one evidence sink breaks."""
-        self.write_capture(line)
+        self.receipt.write_capture(line)
         if self.observer is None:
             return
         try:
             self.observer.line(line)
         except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - isolate caller callbacks
-            self.error("observer", exc)
+            self.receipt.error("observer", exc)
             self.observer = None
 
     async def acquire(self) -> manager.Held | None:
         """Allow a late unit after an unacknowledged submission."""
         if self.bus and not self.held:
-            r = self.record
+            r = self.receipt.record
             self.held = await self.bus.acquire(r.unit, r.token, r.invocation)
         return self.held
 
-    def remaining(self, deadline: float) -> float:
-        """Convert an injected monotonic deadline to an event-loop duration."""
-        return deadline - self.ports.clock() / 1e9
-
     def _runtime(self) -> float:
         """Return the monitoring allowance in event-loop seconds."""
-        p = self.record.policy
+        p = self.receipt.record.policy
         return (p.runtime_us + p.grace_us) / 1e6 + 3
 
     async def monitor(self, running: launcher.Running, held: manager.Held) -> None:
@@ -94,9 +84,9 @@ class _Run(_Receipt):
         self, running: launcher.Running, held: manager.Held
     ) -> bool:
         """Observe one turn, giving earlier attributable events precedence."""
-        before = self.record
+        before = self.receipt.record
         stopping = _record_cancellation(self)
-        if self.record.stops.request == Request.WATCHDOG:
+        if self.receipt.record.stops.request == Request.WATCHDOG:
             await self._collect_live(before)
         if stopping:
             return True
@@ -111,17 +101,17 @@ class _Run(_Receipt):
 
     async def _collect_live(self, before: ScopeEvidence) -> None:
         """Bound live attribution to this turn without inventing terminal times."""
-        cutoff = self.ports.clock() // 1000
-        live = await self.ports.collect(dc.replace(before, inactive_us=cutoff))
-        stops = live.stops.observe(self.record.stops.request)
-        self.record = dc.replace(self.record, stops=stops)
+        cutoff = self.receipt.ports.clock() // 1000
+        live = await self.receipt.ports.collect(dc.replace(before, inactive_us=cutoff))
+        stops = live.stops.observe(self.receipt.record.stops.request)
+        self.receipt.record = dc.replace(self.receipt.record, stops=stops)
 
     async def finish(self) -> ScopeEvidence:
         """Revoke the hold, even when finalization fails."""
         try:
             await settlement.settle(self)
         except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - record cleanup uncertainty
-            self.error("release", exc)
+            self.receipt.error("release", exc)
         finally:
             if self.bus:
                 self.bus.close()
@@ -129,9 +119,10 @@ class _Run(_Receipt):
         if self.cancelled:
             _record_cancellation(self)
         # A stale recovery has no authority to replace the original generation.
-        if any((self.capture is not None, self.record.cleaned, self.held)):
-            self.save()  # The caller still receives the in-memory error.
-        return self.record
+        receipt = self.receipt
+        if any((receipt.capture is not None, receipt.record.cleaned, self.held)):
+            receipt.save()  # The caller still receives the in-memory error.
+        return receipt.record
 
 
 async def run_scoped(
@@ -177,16 +168,17 @@ async def _run_scoped(
         message = "unknown scope callback"
         raise TypeError(message)
     record = ports.prepare(attempt, policy)
-    run = _Run(attempt.directory / "scope.json", record, ports=ports, **callbacks)
+    receipt = _Receipt(attempt.directory / "scope.json", record, ports)
+    run = _Run(receipt, **callbacks)
     with operation_span(_LOG, "scope.run"), contextlib.ExitStack() as stack:
-        run.capture = stack.enter_context(
+        receipt.capture = stack.enter_context(
             ports.open_capture(Path(record.capture), "a", encoding="utf-8")
         )
         try:
             await _shield(run, _drive(run, attempt))
         finally:
-            run.close_capture(stack)
-    return run.record
+            receipt.close_capture(stack)
+    return run.receipt.record
 
 
 async def recover_scope(receipt: Path) -> ScopeEvidence:
@@ -220,19 +212,19 @@ async def _recover_scope(ports: _Ports, receipt: Path) -> ScopeEvidence:
     record = ports.load(receipt)
     if record.cleaned:
         return record
-    run = _Run(receipt, record, ports=ports, recovering=True)
+    run = _Run(_Receipt(receipt, record, ports), recovering=True)
     with operation_span(_LOG, "scope.recover"):
         return await _shield(run, _recover(run))
 
 
 async def _recover(run: _Run) -> ScopeEvidence:
     """Acquire authority inside the shield so interruption cannot abandon it."""
-    if run.progress().reconcile() is Action.ACQUIRE:
+    if run.receipt.progress().reconcile() is Action.ACQUIRE:
         try:
             async with asyncio.timeout(5):
-                run.bus = await run.ports.connect()
+                run.bus = await run.receipt.ports.connect()
         except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - preserve receipt on unknown connection
-            run.event("recovery-refused")
-            run.error("reconnect", exc)
-            return run.record
+            run.receipt.event("recovery-refused")
+            run.receipt.error("reconnect", exc)
+            return run.receipt.record
     return await run.finish()

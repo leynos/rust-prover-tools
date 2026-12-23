@@ -25,7 +25,7 @@ if typ.TYPE_CHECKING:
 
 from rust_prover_tools.observability import log_event
 
-from .decisions import Cause, Request, Stops, Verifier
+from .decisions import Cause, Progress, Request, Stops, Verifier
 from .models import ScopeAttempt, ScopeEvidence
 from .policy import ScopePolicy
 
@@ -141,10 +141,8 @@ class _Inputs:
     """Supply identity and local boot observations for isolated preparation."""
 
     clock: cabc.Callable[[], int] = dc.field(default_factory=lambda: time.monotonic_ns)
-    identity: cabc.Callable[[int], str] = dc.field(
-        default_factory=lambda: secrets.token_hex
-    )
-    boot: cabc.Callable[[], str] = dc.field(default_factory=lambda: _boot)
+    identity: cabc.Callable[[int], str] = secrets.token_hex
+    boot: cabc.Callable[[], str] = _boot
 
 
 def prepare(
@@ -226,6 +224,17 @@ class _Receipt:
     record: ScopeEvidence
     ports: _Ports
     capture: typ.TextIO | None = dc.field(default=None, init=False)
+
+    def progress(self) -> Progress:
+        """Project the latest durable identity and submission knowledge."""
+        r = self.record
+        return Progress(
+            submitted=r.submitted, known=bool(r.invocation), diagnostic=r.diagnostic
+        )
+
+    def remaining(self, deadline: float) -> float:
+        """Convert an injected monotonic deadline to an event-loop duration."""
+        return deadline - self.ports.clock() / 1e9
 
     def event(self, state: str) -> None:
         """Publish a bounded category without unit identifiers or payloads."""
