@@ -674,6 +674,78 @@ are narrower than they look:
   one of those directories with the `_support.py` suffix; a production module
   named `*_support.py` gains none of these relaxations.
 
+## Shared systemd scope backend
+
+`rust_prover_tools.scopes` owns one selected invocation. Its public values are
+`ScopeAttempt`, `ScopePolicy`, and immutable `ScopeEvidence`. `run_scoped`
+accepts an observer, a finished-observation classifier, and a cancellation
+probe. `recover_scope` reopens a receipt after reporter loss. No CLI flag or
+consumer migration is part of this backend.
+
+On Linux, `scopes.bus` lazily loads the asynchronous D-Bus client
+`dbus-next==0.2.3`. The `sys_platform == 'linux'` marker in `pyproject.toml`
+restricts installation to Linux. Keep the exact pin in sync with `uv.lock`.
+Before upgrading, rerun the Python 3.14 connection regression and both isolated
+manager targets. The connection shutdown path depends on client internals.
+
+`scopes.models` defines the invocation and evidence values. `scopes.policy`
+checks the resource limits. `scopes.decisions` chooses lifecycle actions and
+reconciles independent observations. `scopes.helper` waits inside the scope
+until the reporter authorizes the payload.
+
+`scopes.cancellation` records local stop intent. `scopes.execution` defers
+caller cancellation through bounded settlement. The internal ports stay private
+so the library API exposes only proof-related callbacks.
+
+`scopes.lifecycle` coordinates the ports. `scopes.launcher` starts the
+transient scope with Cuprum, drains bounded output, and waits for consent in a
+small helper. The reporter authenticates that helper and checks its cgroup
+membership before release. `scopes.bus` pins the manager's unique D-Bus owner.
+`scopes.manager` grants destructive authority only while a matching reference
+and ownership token remain valid. `scopes.storage` writes synced atomic
+receipts. Keep systemd property translation inside these adapters.
+
+`scopes.journal` supplies bounded per-unit journal observations. Record runtime
+expiry only when the journal positively attributes the timeout. Claim kill
+escalation only when the journal records the kill. Silence, a generic timeout,
+and a job-level OOM counter establish neither fact. Journal failures remain
+secondary evidence and cannot erase a verifier failure.
+
+Both integration targets run `scripts/scopes/test-fixture.sh` first and are
+separate from `make test`. The preflight in `scripts/scopes/fixture.sh`
+requires Linux with rootless Podman, cgroup v2, the systemd cgroup manager,
+subordinate UID and GID ranges and delegation of the CPU, memory and process
+count controllers (`cpu`, `memory` and `pids`). Missing delegation fails the
+fixture. Never substitute the host manager.
+
+Use the explicit `make test-scope-retention` target for the isolated manager
+premise. `make test-scope-library` exercises production library calls in that
+same rootless Podman boundary. Both targets build a disposable Rocky systemd
+container. They do not use host cgroups or the host bus. The normal
+deterministic suite includes manager models and scripted faults without
+requiring a user manager.
+
+For operational diagnostics enable DEBUG on `rust_prover_tools.scopes` and read
+the log record's `event_data` mapping. The `scope.run` and `scope.recover`
+spans correlate start and completion by `span_id` and report `elapsed_seconds`.
+Span completion describes the operation. Read the receipt for the verifier
+verdict.
+
+- `scope.state` carries a bounded state or cause and the attempt ordinal.
+- `scope.request` records the local `reason` as `cancel`, `watchdog` or
+  `evidence`.
+- `scope.error` identifies the stage and exception category.
+- `scope.bus` reports connection invalidation or a change of manager owner.
+- `scope.journal` reports the observation state, including unreadable or
+  truncated evidence.
+
+Keep span identifiers out of metric labels. Never add unit tokens, paths,
+arguments, environment values or proof output to these fields.
+
+See the [scope backend design](systemd-scope-backend.md) and its
+[ownership decision](adr-0001-systemd-scope-ownership.md) for the trust
+boundary and recovery contract.
+
 ## Docstring coverage
 
 `make lint-python` depends on `build` and on `make interrogate`, which needs

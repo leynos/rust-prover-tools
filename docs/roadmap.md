@@ -111,7 +111,7 @@ Implement the proposed systemd scope capability described in the
 resource policy caller-configurable and opt-in, with lifecycle evidence and
 exact-unit cleanup shared by both prover integrations.
 
-- [ ] 2.2.1. Deliver the shared systemd scope library backend. Requires 2.1.1.
+- [x] 2.2.1. Deliver the shared systemd scope library backend. Requires 2.1.1.
   Provide an opt-in library API for resource controls, unique unit ownership,
   bounded stop and cleanup, routine collection, deferred failure inspection,
   interruption handling, and durable caller, prover, scope, and journal

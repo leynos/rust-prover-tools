@@ -561,6 +561,32 @@ sleeper, diagnostics, interrupt source, and adapter, with the run identifier
 coming from `RunEnvironment.policy.run_id`. This is how the deterministic tests
 run without a live prover, real sleeps, or a real installation.
 
+## Optional systemd scope library
+
+The shared library exposes `run_scoped` for one invocation and `recover_scope`
+for a persisted attempt. It is an opt-in Python API. The existing Kani and
+Verus command routes are not switched by installing the library; command flags
+and adapter wiring are tracked separately in roadmap item 2.2.2.
+
+A caller constructs `ScopeAttempt` with a run identity, ordinal,
+`LaunchCommand`, and fresh directory. It supplies finite microsecond budgets in
+`ScopePolicy`. The library keeps the verifier observation, caller status,
+manager result, stop cause, and cleanup result as independent fields in
+`ScopeEvidence`. A pass requires positive verifier and manager success, zero
+caller status, confirmed cleanup, and no stop or setup veto.
+
+The outside reporter owns the persistent user-bus connection and reference. A
+private helper waits inside the new scope until the reporter verifies its
+identity, effective resource settings, and membership. Cancellation or failed
+preflight withholds consent. Recovery checks the receipt token against the
+loaded invocation before acting.
+
+Real acceptance runs only through the disposable rootless Podman systemd
+fixture. Use `make test-scope-retention` to verify reference lifetime and
+`make test-scope-library` to exercise the production API. Neither target needs
+host manager changes. Journal attribution must name the unit and positive
+runtime or kill evidence before classifying a timeout or escalation.
+
 ## Adapter contract
 
 A prover adapter implements two methods:
