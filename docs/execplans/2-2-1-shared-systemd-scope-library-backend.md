@@ -1,6 +1,7 @@
 # Deliver the shared systemd scope library backend (2.2.1)
 
-Status: APPROVED. EP-M0 through EP-M3 complete. Final review in progress.
+Status: BLOCKED. EP-M0 through EP-M3 implemented. Review needs a budget
+decision.
 
 ## Purpose / big picture
 
@@ -483,6 +484,9 @@ host receipt and cannot qualify by simulation.
       the full suite, rootless fixture and hosted CI. See Outcomes.
 - [x] 2026-12-23 UTC. Applied the subsequent private injection and test
       documentation repairs. Verified all 394 focused cases.
+- [x] 2026-12-23 UTC. Replayed onto the Ruff update and aligned rule names.
+- [x] 2026-12-23 UTC. Separated receipt and manager authority at `4634fba`.
+- [ ] 2026-12-24 UTC. Obtain approval for the remaining review repairs below.
 
 ## Surprises & discoveries
 
@@ -1023,7 +1027,46 @@ factories kept the increase to four lines. Totals against `2fa279c` are 5,999
 of 6,000 code lines, 388 of 650 documentation lines and 14 of 300 configuration
 lines.
 
+### Budget stop after formal review of 4634fba
+
+The
+[assessment](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-8001435275)
+confirmed all four milestones and the previous three repairs.
+[CI](https://github.com/leynos/rust-prover-tools/actions/runs/51387707088)
+passed. The subsequent
+[formal review](https://github.com/leynos/rust-prover-tools/pull/319#pullrequestreview-6492157596)
+identified three open threads. These findings still require regression tests.
+
+- [Live escalation](https://github.com/leynos/rust-prover-tools/pull/319#discussion_r5043013984).
+  Live collection copies only stop attribution. Preserve positive kill evidence
+  when a later read fails or omits it, within the existing byte and row caps.
+- [Concurrent recovery](https://github.com/leynos/rust-prover-tools/pull/319#discussion_r5043013992).
+  Atomic replacement alone permits stale publication. Prefer serializing
+  recovery from load through final publication using a stable lock independent
+  of the replaced file. Avoid blocking the event loop. A generation check would
+  also need atomic exclusion between checking and replacing. Exercise
+  overlapping recoveries without replaying destructive calls.
+- [Linux guard](https://github.com/leynos/rust-prover-tools/pull/319#discussion_r5043014002).
+  Apply the existing platform boundary to the review tests.
+
+Reconcile the
+[saved checks](https://github.com/leynos/rust-prover-tools/pull/319#issuecomment-7858560224)
+for receipt and port responsibilities, query effects, event coverage and ADR
+layout. Preserve private injection and the disposable rootless Podman boundary.
+
+Against `2fa279c`, production uses 2,849 lines, tests 2,942 and other code 208,
+totalling 5,999 of 6,000. Documentation uses 388 of 650 and configuration 14 of
+300. Only one code line remains. Removing existing regression coverage to fund
+concurrency tests would undermine acceptance. Request 6,400 code lines,
+reserving up to 200 additional lines for recovery and contention tests, 100 for
+bounded live evidence and platform coverage, and 100 for architecture and query
+checks. Reuse the receipt, existing scripted manager and journal fixtures. All
+other limits remain unchanged. No exception has been assumed.
+
 ## Revision note
+
+2026-12-24. Recorded the Ruff reconciliation, receipt split and budget stop
+after the new formal review. Approval of the implementation remains in force.
 
 Initial draft incorporates the Wyvern survey and community review. The first
 implementation decision depends on real reference retention.
