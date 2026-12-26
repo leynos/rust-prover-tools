@@ -313,7 +313,7 @@ snapshot generations. Reuse `kani_release_config`/`kani_release_flags` pure
 helpers where applicable without importing fixed release compiler/LLVM values.
 
 All external commands use `rust_prover_tools.commands` and pinned Cuprum
-`0.2.0b2`. Preserve its best-effort echo and the CLI's closed-pipe exit-status
+`0.2.0b3`. Preserve its best-effort echo and the CLI's closed-pipe exit-status
 guard. `ExecutionContext.env` currently overlays inherited values; do not
 mistake it for environment replacement. Read the bundled Cuprum migration
 guide. Extend that adapter for explicitly tested process deadlines, environment

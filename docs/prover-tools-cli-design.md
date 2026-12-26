@@ -247,7 +247,7 @@ executed as an argument vector.
 
 ## Cuprum version and echo policy
 
-The project pins `cuprum==0.2.0b2` exactly, in `pyproject.toml`, and
+The project pins `cuprum==0.2.0b3` exactly, in `pyproject.toml`, and
 `tests/workflow_contracts/test_cuprum_selection.py` holds the declared version,
 the version `uv.lock` resolves, the requirement `uv.lock` records, and the
 version installed in the test interpreter in agreement. The expected version is
@@ -277,7 +277,7 @@ acts on them.
 Cuprum applies its `env` overlay to the parent environment rather than
 replacing it, which is why `prepare_kani_command` builds a child dictionary
 that is an overlay and lets inherited variables survive. `EnvMode.REPLACE`
-exists in 0.2.0b2 for callers that need an exact environment, but it is
+exists in 0.2.0b3 for callers that need an exact environment, but it is
 imported from `cuprum.context` rather than the package root, and no current
 workflow needs it.
 
