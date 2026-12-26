@@ -310,6 +310,9 @@ def run_command(spec: CommandSpec) -> CommandResult:
         capture=spec.capture,
         echo=spec.echo,
         on_line=spec.on_line,
+        # LineEvent cannot distinguish fragments from complete lines. Splitting
+        # would make TailCapture insert newlines and discard part of the tail.
+        max_line_chars=None,
         broken_pipe_policy=BrokenPipePolicy.BEST_EFFORT,
     )
     try:

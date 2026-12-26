@@ -425,7 +425,7 @@ caller adding retry handling to the release path therefore catches
 Set `CommandSpec.echo=True` only when the child process output is part of the
 public CLI stream, such as a Verus proof run.
 
-The project pins `cuprum==0.2.0b2` exactly. Cuprum 0.2 moved capture and echo
+The project pins `cuprum==0.2.0b3` exactly. Cuprum 0.2 moved capture and echo
 options from `run_sync` keyword arguments into `RunOutputOptions`, so
 `run_command` passes
 `output=RunOutputOptions(echo=..., broken_pipe_policy=...)` and
@@ -451,14 +451,18 @@ verbose verifier would otherwise size the CLI's memory. `on_line` accepts a
 `cuprum.LineHook` called once per decoded line, independently of `capture`. For
 a long stream, pair `capture=False` with a bounded collector such as
 `TailCapture`, so the hook sees every line while only a fixed byte budget is
-retained.
+retained. Cuprum beta3 splits long lines by default. The adapter sets
+`max_line_chars=None` to preserve complete callbacks, so the pending line can
+still grow until its terminator arrives. Use the supervision pipe drains when
+pending lines must also be bounded. A failing hook can end the run.
 
 `timeout_seconds` is the wall-clock budget for the whole child process tree.
 `None` leaves the command unbounded unless an enclosing Cuprum scope supplies a
 default, which `run_command` resolves before deciding how to launch the child.
 Whenever an effective timeout applies, the child is placed in its own process
-group, so expiry terminates every descendant it started rather than leaving a
-setup tool to outlive the caller's budget.
+group so expiry can stop descendants that remain in that group. Beta3 includes
+post-exit work such as settling a standard input writer in the deadline. Allow
+additional time for cleanup after expiry.
 
 The two vendored guides under `docs/` are converted copies of the upstream
 cuprum documents at the pinned tag, not this project's prose. Their wording is

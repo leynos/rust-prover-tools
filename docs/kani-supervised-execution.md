@@ -355,10 +355,10 @@ or `--max-log-mib` on the CLI) and then parses that file through
 lookahead the parser needs, refuses a single line beyond `MAX_LINE_CHARS` (4 Mi
 characters) and refuses to retain more than `MAX_BUFFERED_CHARS` (8 Mi
 characters) across the window. No whole log is held in memory; a log longer
-than the budget is reported as truncated evidence. Cuprum's own line hook
-retains an unterminated line before invoking the hook, which is why supervision
-does not use it; that remains true of Cuprum 0.2.0b2 and is recorded here as
-historical context, not as an active limitation of this route.
+than the budget is reported as truncated evidence. Cuprum 0.2.0b3 splits long
+lines into fragments by default. The command adapter disables that limit for
+complete line callbacks. Supervision keeps its own pipe drains to bound pending
+input and report truncation explicitly.
 
 ### JSONL records, version 1
 

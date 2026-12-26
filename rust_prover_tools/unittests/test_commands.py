@@ -145,6 +145,18 @@ def test_tail_capture_retains_only_the_newest_output() -> None:
     assert "line-00000" not in retained, "collector retained the oldest output"
 
 
+def test_long_output_line_reaches_tail_as_one_event() -> None:
+    """A fragment boundary must not insert a newline or discard the prefix of a tail."""
+    tail = TailCapture(limit=16)
+    script = "print('x' * 65536 + 'end')"
+
+    run_command(
+        CommandSpec((sys.executable, "-I", "-c", script), capture=False, on_line=tail)
+    )
+
+    assert tail.text("stdout") == "x" * 12 + "end\n", "tail split a logical line"
+
+
 def test_tail_capture_rejects_a_non_positive_limit() -> None:
     """A zero budget cannot retain anything, so it is rejected."""
     with pytest.raises(ValueError, match="positive"):
