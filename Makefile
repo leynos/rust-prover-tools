@@ -59,7 +59,7 @@ PYLINT_TARGETS ?= $(PYTHON_TARGETS)
 PYLINT = $(UV_GATE) tool --managed-python --python $(PYLINT_PYTHON) --from 'pylint==$(PYLINT_VERSION)' -- pylint
 
 
-.PHONY: prepare help all clean build build-release lint lint-python interrogate fmt check-fmt \
+.PHONY: prepare help all clean build build-release lint lint-python interrogate fmt check-fmt yamllint \
         markdownlint nixie spelling test typecheck $(TOOLS) $(VENV_TOOLS) test-workflow-contracts \
         workflow-check actionlint kani-snapshot-smoke kani-snapshot-verify
 
@@ -250,7 +250,7 @@ check-fmt: build ## Verify formatting
 
 	$(MDTABLEFIX) --check $(MDTABLEFIX_SELECT) $(MDTABLEFIX_RULES)
 
-lint: lint-python ## Run linters
+lint: lint-python yamllint actionlint ## Run linters
 
 # Docstring presence for the package, its tests and the scripts.
 # `scripts/uv_gate.py` is the shared-actions helper, vendored byte for byte, so
@@ -305,3 +305,9 @@ test: build $(VENV_TOOLS) ## Run tests
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | \
 	awk 'BEGIN {FS=":.*##"; printf "Available targets:\n"} {gsub(/^[[:space:]]+/, "", $$2); printf "  %-20s %s\n", $$1, $$2}'
+
+YAMLLINT ?= yamllint
+# yamllint reads `.yamllint.yml`, which extends `.yamllint-estate.yml`, and
+# resolves that path against the working directory, so it runs from the root.
+yamllint: ## Lint every tracked YAML file strictly
+	git ls-files -z '*.yml' '*.yaml' | xargs -0 -r $(YAMLLINT) --strict --

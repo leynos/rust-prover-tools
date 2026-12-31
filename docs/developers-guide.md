@@ -1904,17 +1904,16 @@ Run them together with actionlint:
 make workflow-check
 ```
 
-actionlint is a required host tool for `make actionlint`, `make workflow-check`
-and `make all`. The repository pins 1.7.12: CI downloads the Linux AMD64
-release archive for that version and verifies it against a pinned SHA-256
-checksum before installing it (`.github/workflows/ci.yml`, the "Install
-actionlint" step). A developer host must provide an `actionlint` of the same
-version on `PATH`, either from its package manager or by the same
-download-and-verify route. `ACTIONLINT` overrides the binary the Makefile
-invokes, for a host that installs it elsewhere, and `ensure_tool` fails with
-`'<path>' is required, but not installed` when the resolved binary is absent.
-actionlint lints `.github/workflows/*.yml` only; it cannot lint a composite
-action, so `tests/test_python_release_contract.py` reads
+actionlint is a required host tool for `make actionlint`, `make lint`,
+`make workflow-check` and `make all`. `make lint` also runs `yamllint --strict`
+over every tracked YAML file, using `.yamllint.yml`. CI installs both through
+the SHA-pinned `install-yaml-lint` shared action before `make lint`. A
+developer host must provide actionlint 1.7.12 and yamllint 1.38.0
+(`uv tool install 'yamllint==1.38.0'`) on `PATH`. `ACTIONLINT` overrides the
+binary the Makefile invokes, for a host that installs it elsewhere, and
+`ensure_tool` fails with `'<path>' is required, but not installed` when the
+resolved binary is absent. actionlint lints `.github/workflows/*.yml` only; it
+cannot lint a composite action, so `tests/test_python_release_contract.py` reads
 `.github/actions/pure-python-wheel/action.yml` directly.
 
 ### Documented examples
