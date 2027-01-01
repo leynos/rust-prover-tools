@@ -322,6 +322,11 @@ enable = [
 timeout = 30
 
 [tool.mutmut]
+# Judges the project's own source, so against mutmut's copy it fails on
+# mutmut's additions.
+pytest_add_cli_args = [
+    "--deselect=tests/test_interrogate_gate.py::test_every_non_overload_definition_of_the_excluded_name_is_documented",
+]
 source_paths = ["rust_prover_tools/"]
 # Run both the integration suite and the in-package unit tests against
 # mutants, but never mutate the unit tests themselves.
