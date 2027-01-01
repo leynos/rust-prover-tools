@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC workflow-source resolution
-    uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+    uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@cf35217c1372ad9ab76a841fb642b84ee3b98da7
     with:
       # Flat package layout: mutable source lives directly under
       # rust_prover_tools/, so change detection watches that prefix and
@@ -47,7 +47,7 @@ jobs:
       group: report-failure-mutation-testing
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@cf35217c1372ad9ab76a841fb642b84ee3b98da7
         with:
           lane: mutation-testing
           needs: ${{ toJSON(needs) }}
