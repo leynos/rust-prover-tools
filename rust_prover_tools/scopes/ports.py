@@ -20,8 +20,26 @@ if typ.TYPE_CHECKING:
 
 
 @dc.dataclass
-class _Ports:
-    """Supply environment effects privately at the coordinator boundary."""
+class _Files:
+    """Supply persistence and the monotonic deadline clock."""
+
+    clock: cabc.Callable[[], int] = time.monotonic_ns
+
+    prepare: cabc.Callable[[ScopeAttempt, ScopePolicy], ScopeEvidence] = storage.prepare
+    load: cabc.Callable[[Path], ScopeEvidence] = storage.load
+    publish: cabc.Callable[[Path, ScopeEvidence], None] = dc.field(
+        default_factory=lambda: storage.publish
+    )
+    reserve: cabc.Callable[[Path, str], bool] = storage.reserve
+
+    def remaining(self, deadline: float) -> float:
+        """Convert an absolute deadline to an event-loop duration."""
+        return deadline - self.clock() / 1e9
+
+
+@dc.dataclass
+class _Runtime:
+    """Supply manager, process and observation operations."""
 
     connect: cabc.Callable[[], cabc.Awaitable[manager.Manager]] = dc.field(
         default_factory=lambda: manager.connect
@@ -29,17 +47,17 @@ class _Ports:
     collect: cabc.Callable[[ScopeEvidence], cabc.Awaitable[ScopeEvidence]] = dc.field(
         default_factory=lambda: journal.collect
     )
-    clock: cabc.Callable[[], int] = time.monotonic_ns
-
     priority: launcher._PriorityInputs | None = None
     launch: cabc.Callable[..., launcher.Running] = launcher.start
-    prepare: cabc.Callable[[ScopeAttempt, ScopePolicy], ScopeEvidence] = storage.prepare
-    load: cabc.Callable[[Path], ScopeEvidence] = storage.load
-    publish: cabc.Callable[[Path, ScopeEvidence], None] = dc.field(
-        default_factory=lambda: storage.publish
-    )
-    reserve: cabc.Callable[[Path, str], bool] = storage.reserve
     controls: cabc.Callable[[manager.Snapshot], tuple[set[str], int | None]] = dc.field(
         default_factory=lambda: manager.controls
     )
     open_capture: cabc.Callable[..., typ.TextIO] = Path.open
+
+
+@dc.dataclass
+class _Ports:
+    """Assemble dependencies once at the private entry point."""
+
+    files: _Files = dc.field(default_factory=_Files)
+    runtime: _Runtime = dc.field(default_factory=_Runtime)

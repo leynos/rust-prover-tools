@@ -116,6 +116,10 @@ def test_error_authority(
         connection = bus.Bus(wire, owner=connection.owner)
         session = manager.Session(connection)
         assert asyncio.run(session.absent("unit.scope")), "absence was not certified"
+        assert [c.args[0].member for c in wire.call.await_args_list] == [
+            "GetNameOwner",
+            "GetUnit",
+        ], "lookup dispatched a mutation"
         assert not connection.lost, "lookup revoked authority"
         assert not session.closed, "lookup closed the session"
 

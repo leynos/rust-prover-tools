@@ -119,7 +119,7 @@ async def _consent(run: _Run, running: launcher.Running) -> None:
 def _launch(run: _Run, item: ScopeAttempt) -> launcher.Running:
     """Only a synchronous exception guarantees no task was scheduled."""
     r = run.receipt.record
-    ports = run.receipt.ports
+    ports = run.runtime
     try:
         inputs = launcher._LaunchInputs(run.line, priority=ports.priority)
         return ports.launch(item, r.policy, identity=(r.unit, r.token), inputs=inputs)
@@ -133,7 +133,7 @@ async def _execute(run: _Run, item: ScopeAttempt) -> None:
     if _record_cancellation(run):
         return
     async with asyncio.timeout(10):
-        run.bus = await run.receipt.ports.connect()
+        run.bus = await run.runtime.connect()
         if _record_cancellation(run) or not _publish_intent(run.receipt):
             return
         run.receipt.event("launch")
@@ -156,7 +156,7 @@ def _classify_result(run: _Run) -> None:
 
 def _publish_interruption(receipt: _Receipt) -> None:
     """Never overwrite the original receipt on an unverified recovery."""
-    may_publish = receipt.capture is not None or receipt.record.cleaned
+    may_publish = receipt.capture.stream is not None or receipt.record.cleaned
     if may_publish and not receipt.record.interrupted:
         receipt.record = dc.replace(receipt.record, interrupted=True)
         receipt.save()  # Preserve cancellation even on a failed final write.
@@ -173,7 +173,7 @@ async def _acquire_and_verify_member(run: _Run) -> str:
         message = "scope is not active"
         raise RuntimeError(message)
     receipt = run.receipt
-    controllers, memory = receipt.ports.controls(facts)
+    controllers, memory = run.runtime.controls(facts)
     manager.Settings(receipt.record.policy).verify(facts.settings, controllers)
     receipt.record = dc.replace(
         receipt.record, invocation=facts.invocation, unit_memory_bytes=memory

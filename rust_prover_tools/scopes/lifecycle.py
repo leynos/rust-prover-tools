@@ -22,7 +22,7 @@ from .execution import _classify_result
 from .execution import drive as _drive
 from .execution import shield as _shield
 from .models import Callbacks, ScopeEvidence
-from .ports import _Ports
+from .ports import _Ports, _Runtime
 from .storage import _Receipt, _recovery_lock
 
 if typ.TYPE_CHECKING:
@@ -40,6 +40,7 @@ class _Run:
     """Mutable operation state never escapes to a caller or another attempt."""
 
     receipt: _Receipt
+    runtime: _Runtime
     released: bool = False
     cancelled: bool = False
     recovering: bool = False
@@ -53,7 +54,7 @@ class _Run:
 
     def line(self, line: OutputLine) -> None:
         """Keep draining both pipes even when one evidence sink breaks."""
-        self.receipt.write_capture(line)
+        self.receipt.capture.write(line, self.receipt)
         if self.observer is None:
             return
         try:
@@ -101,8 +102,8 @@ class _Run:
 
     async def _collect_live(self, before: ScopeEvidence) -> None:
         """Bound live attribution to this turn without inventing terminal times."""
-        cutoff = self.receipt.ports.clock() // 1000
-        live = await self.receipt.ports.collect(dc.replace(before, inactive_us=cutoff))
+        cutoff = self.receipt.files.clock() // 1000
+        live = await self.runtime.collect(dc.replace(before, inactive_us=cutoff))
         stops = live.stops.observe(self.receipt.record.stops.request)
         self.receipt.merge_journal(dc.replace(live, stops=stops))
 
@@ -120,7 +121,7 @@ class _Run:
             _record_cancellation(self)
         # A stale recovery has no authority to replace the original generation.
         receipt = self.receipt
-        if any((receipt.capture is not None, receipt.record.cleaned, self.held)):
+        if any((receipt.capture.stream is not None, receipt.record.cleaned, self.held)):
             receipt.save()  # The caller still receives the in-memory error.
         return receipt.record
 
@@ -167,17 +168,17 @@ async def _run_scoped(
     if callbacks.keys() - Callbacks.__annotations__.keys():
         message = "unknown scope callback"
         raise TypeError(message)
-    record = ports.prepare(attempt, policy)
-    receipt = _Receipt(attempt.directory / "scope.json", record, ports)
-    run = _Run(receipt, **callbacks)
+    record = ports.files.prepare(attempt, policy)
+    receipt = _Receipt(attempt.directory / "scope.json", record, ports.files)
+    run = _Run(receipt, ports.runtime, **callbacks)
     with operation_span(_LOG, "scope.run"), contextlib.ExitStack() as stack:
-        receipt.capture = stack.enter_context(
-            ports.open_capture(Path(record.capture), "a", encoding="utf-8")
+        receipt.capture.stream = stack.enter_context(
+            ports.runtime.open_capture(Path(record.capture), "a", encoding="utf-8")
         )
         try:
             await _shield(run, _drive(run, attempt))
         finally:
-            receipt.close_capture(stack)
+            receipt.capture.close(stack, receipt)
     return run.receipt.record
 
 
@@ -212,10 +213,12 @@ async def recover_scope(receipt: Path) -> ScopeEvidence:
 async def _recover_scope(ports: _Ports, receipt: Path) -> ScopeEvidence:
     """Use one environment throughout reconciliation."""
     async with _recovery_lock(receipt):
-        record = ports.load(receipt)
+        record = ports.files.load(receipt)
         if record.cleaned:
             return record
-        run = _Run(_Receipt(receipt, record, ports), recovering=True)
+        run = _Run(
+            _Receipt(receipt, record, ports.files), ports.runtime, recovering=True
+        )
         with operation_span(_LOG, "scope.recover"):
             return await _shield(run, _recover(run))
 
@@ -225,7 +228,7 @@ async def _recover(run: _Run) -> ScopeEvidence:
     if run.receipt.progress().reconcile() is Action.ACQUIRE:
         try:
             async with asyncio.timeout(5):
-                run.bus = await run.receipt.ports.connect()
+                run.bus = await run.runtime.connect()
         except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - preserve receipt on unknown connection
             run.receipt.event("recovery-refused")
             run.receipt.error("reconnect", exc)

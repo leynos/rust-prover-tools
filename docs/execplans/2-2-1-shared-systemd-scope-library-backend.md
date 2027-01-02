@@ -1,6 +1,6 @@
 # Deliver the shared systemd scope library backend (2.2.1)
 
-Status: APPROVED. EP-M0 through EP-M3 implemented. Review repairs remain open.
+Status: APPROVED. EP-M0 through EP-M3 implemented. Final review in progress.
 
 ## Purpose / big picture
 
@@ -487,8 +487,10 @@ host receipt and cannot qualify by simulation.
 - [x] 2026-12-23 UTC. Replayed onto the Ruff update and aligned rule names.
 - [x] 2026-12-23 UTC. Separated receipt and manager authority at `4634fba`.
 - [x] 2027-01-02 UTC. Owner approved an 8,000-line cumulative code ceiling.
-- [ ] Repair concurrent recovery, live evidence and Linux test coverage, then
-      reconcile the remaining review checks and rerun validation.
+- [x] 2027-01-02 UTC. Serialized recovery, preserved live escalation, guarded
+      Linux tests and corrected ADR layout in `116a266`. Full gates passed.
+- [x] 2027-01-02 UTC. Separated file and runtime dependencies, extracted
+      capture and event reporting, and checked query effects.
 
 ## Surprises & discoveries
 
@@ -1108,7 +1110,26 @@ After adding directory locking and retaining one bounded positive sample, 395
 focused tests passed. Applied the Linux guard to review tests and moved the
 ownership ADR under `docs/adrs`. The real-manager boundary is unchanged.
 
+At `116a266`, full gates passed with 4,208 tests, 27 skips, 26 snapshots and
+all eight real-manager cases in rootless Podman. The subsequent refactor keeps
+the manager and process operations out of the receipt. The file operations own
+deadline conversion. Capture and redacted events share a reporting module. The
+wire protocol now documents errors beside the bus implementation. Changing the
+private interfaces in tests first produced 26 failures. All 397 focused cases
+then passed, including explicit checks of read-only queries, capture failures
+and recovery and journal diagnostics.
+
+Against `a4bc554`, production uses 2,822 lines, scope tests 3,185, the
+publication test 27 and fixture scripts and Makefile 208. The total is 6,235 of
+8,000 lines, an increase of 236 since approval. Documentation uses 406 of 650
+lines and configuration 14 of 300. Reusing the watchdog histories, recovery
+script and bounded journal reader avoided a second backend or test harness. No
+new dependencies were required.
+
 ## Revision note
+
+2027-01-02. Recorded the recovery and journal fixes, the private port split and
+the supporting validation on the updated base.
 
 2027-01-02. Recorded the authorized 8,000-line ceiling, expenditure and reuse
 decisions. The open review findings still require validation.

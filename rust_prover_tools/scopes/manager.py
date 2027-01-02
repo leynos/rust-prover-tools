@@ -11,6 +11,7 @@ from pathlib import Path
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
+    from .bus import Wire
     from .policy import ScopePolicy
 
 from .decisions import ManagerResult
@@ -147,22 +148,6 @@ class Manager(typ.Protocol):
 
     def close(self) -> None:
         """Drop all holds."""
-
-
-class Wire(typ.Protocol):
-    """Operations addressed exclusively to the pinned bus owner."""
-
-    async def lookup(self, unit: str) -> str | None:
-        """Resolve the loaded path."""
-
-    async def inspect(self, unit: str) -> Snapshot:
-        """Read both Unit and Scope properties."""
-
-    async def send(self, method: str, unit: str) -> None:
-        """Transmit one manager request without retry."""
-
-    def close(self) -> None:
-        """Disconnect the bus."""
 
 
 def _reject() -> typ.Never:

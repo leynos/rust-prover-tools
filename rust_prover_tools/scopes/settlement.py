@@ -16,6 +16,7 @@ from .decisions import Action, ManagerResult, Progress
 if typ.TYPE_CHECKING:
     from . import launcher
     from .lifecycle import _Run
+    from .ports import _Runtime
     from .storage import _Receipt
 
 
@@ -30,7 +31,7 @@ async def _stop_and_wait(run: _Run, held: manager.Held) -> manager.Snapshot:
         if Progress.active(stopping=stopping, requested=requested) is Action.STOP:
             requested = True
             receipt.save()  # A failed write cannot veto an owned safety stop.
-            if receipt.ports.reserve(receipt.path, "stop.requested"):
+            if receipt.files.reserve(receipt.path, "stop.requested"):
                 receipt.event("stop")
                 await held.stop()
         await asyncio.sleep(0.05)
@@ -38,7 +39,7 @@ async def _stop_and_wait(run: _Run, held: manager.Held) -> manager.Snapshot:
 
 
 async def _harvest(
-    receipt: _Receipt, held: manager.Held, facts: manager.Snapshot
+    receipt: _Receipt, held: manager.Held, facts: manager.Snapshot, runtime: _Runtime
 ) -> None:
     """Persist the terminal observation before a possible failed-state reset."""
     receipt.record = dc.replace(
@@ -49,7 +50,7 @@ async def _harvest(
         inactive_us=facts.inactive_us,
         stops=receipt.record.stops.observe(oom=facts.result_kind is ManagerResult.OOM),
     )
-    await _collect_journal(receipt)
+    await _collect_journal(receipt, runtime)
     receipt.event(str(receipt.record.stops.cause or "harvest"))
     published = receipt.save()
     action = receipt.progress().terminal(failed=facts.failed, published=published)
@@ -57,15 +58,15 @@ async def _harvest(
         await _reset(receipt, held)
 
 
-async def _collect_journal(receipt: _Receipt) -> None:
+async def _collect_journal(receipt: _Receipt, runtime: _Runtime) -> None:
     """Merge observations into the live receipt after a concurrent drain."""
-    result = await receipt.ports.collect(receipt.record)
+    result = await runtime.collect(receipt.record)
     receipt.merge_journal(result)
 
 
 async def _reset(receipt: _Receipt, held: manager.Held) -> None:
     """Reserve the destructive dispatch before contacting the manager."""
-    if receipt.ports.reserve(receipt.path, "reset.requested"):
+    if receipt.files.reserve(receipt.path, "reset.requested"):
         receipt.event("reset")
         await held.reset()
 
@@ -76,7 +77,7 @@ async def _reconcile(run: _Run) -> None:
     while receipt.progress().reconcile() is not Action.CLEAN:
         if held := await run.acquire():
             facts = await _stop_and_wait(run, held)
-            await _harvest(receipt, held, facts)
+            await _harvest(receipt, held, facts, run.runtime)
             return
         if receipt.progress().absent() is Action.CLEAN:
             break
@@ -91,9 +92,9 @@ async def settle(run: _Run) -> None:
     if run.cancelled:
         _record_cancellation(run)
     receipt = run.receipt
-    deadline = receipt.ports.clock() / 1e9 + 10 + receipt.record.policy.grace_us / 1e6
+    deadline = receipt.files.clock() / 1e9 + 10 + receipt.record.policy.grace_us / 1e6
     try:
-        async with asyncio.timeout(receipt.remaining(deadline - 3)):
+        async with asyncio.timeout(receipt.files.remaining(deadline - 3)):
             await _reconcile(run)
     except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - boundary retains incomplete evidence
         receipt.error("settlement", exc)
@@ -105,7 +106,7 @@ async def settle(run: _Run) -> None:
 async def _unload(run: _Run, deadline: float) -> None:
     """Require observed collection after dropping the hold."""
     if run.held and run.bus:
-        async with asyncio.timeout(run.receipt.remaining(deadline)):
+        async with asyncio.timeout(run.receipt.files.remaining(deadline)):
             await run.held.release()
             while not await run.bus.absent(run.receipt.record.unit):
                 await asyncio.sleep(0.05)
@@ -115,7 +116,7 @@ async def _unload(run: _Run, deadline: float) -> None:
 async def _reap(receipt: _Receipt, running: launcher.Running, deadline: float) -> None:
     """Retain a completed status even after a manager failure."""
     try:
-        async with asyncio.timeout(receipt.remaining(deadline - 2)):
+        async with asyncio.timeout(receipt.files.remaining(deadline - 2)):
             status = await asyncio.shield(running.task)
     except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] - preserve manager evidence
         receipt.error("launcher", exc)

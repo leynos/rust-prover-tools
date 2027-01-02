@@ -170,10 +170,10 @@ def install(event: str) -> Script:
         return script
 
     ports = script.ports
-    ports.connect = mock.AsyncMock(side_effect=lambda: manager.Session(script))
-    ports.launch = mock.Mock(side_effect=launch)
-    ports.collect = mock.AsyncMock(side_effect=lambda row: row)
-    ports.controls = lambda _: (set(), 1)
+    ports.runtime.connect = mock.AsyncMock(side_effect=lambda: manager.Session(script))
+    ports.runtime.launch = mock.Mock(side_effect=launch)
+    ports.runtime.collect = mock.AsyncMock(side_effect=lambda row: row)
+    ports.runtime.controls = lambda _: (set(), 1)
     return script
 
 
@@ -237,7 +237,7 @@ class TestLifecycle:
             stream = mock.MagicMock()
             stream.__enter__.return_value.write.side_effect = OSError
             stream.__exit__.side_effect = OSError
-            script.ports.open_capture = mock.Mock(return_value=stream)
+            script.ports.runtime.open_capture = mock.Mock(return_value=stream)
         record = asyncio.run(script.run(attempt(tmp_path), observer=observer))
         assert record.errors, "the failed operation must be recorded"
         assert record.status == 7, "preserve caller status across cleanup failures"
@@ -317,7 +317,7 @@ class TestLifecycle:
             Inject a launcher failure followed by an unavailable manager.
         """
         script = install("late")
-        script.ports.launch = mock.Mock(side_effect=OSError)
+        script.ports.runtime.launch = mock.Mock(side_effect=OSError)
         monkeypatch.setattr(
             manager.Session, "acquire", mock.AsyncMock(side_effect=ConnectionError)
         )

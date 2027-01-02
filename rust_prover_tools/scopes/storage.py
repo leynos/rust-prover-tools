@@ -9,7 +9,6 @@ import asyncio
 import contextlib
 import dataclasses as dc
 import json
-import logging
 import os
 import secrets
 import tempfile
@@ -20,17 +19,12 @@ from pathlib import Path
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-    from rust_prover_tools.supervision.models import OutputLine
+    from .ports import _Files
 
-    from .ports import _Ports
-
-from rust_prover_tools.observability import log_event
-
+from . import reporting
 from .decisions import Cause, Progress, Request, Stops, Verifier
 from .models import ScopeAttempt, ScopeEvidence
 from .policy import ScopePolicy
-
-_LOG = logging.getLogger(__name__)
 
 
 def sync_directory(path: Path) -> None:
@@ -243,8 +237,10 @@ class _Receipt:
 
     path: Path
     record: ScopeEvidence
-    ports: _Ports
-    capture: typ.TextIO | None = dc.field(default=None, init=False)
+    files: _Files
+    capture: reporting._Capture = dc.field(
+        default_factory=reporting._Capture, init=False
+    )
 
     def merge_journal(self, result: ScopeEvidence) -> None:
         """Keep a bounded positive kill sample across later incomplete reads."""
@@ -269,18 +265,14 @@ class _Receipt:
             submitted=r.submitted, known=bool(r.invocation), diagnostic=r.diagnostic
         )
 
-    def remaining(self, deadline: float) -> float:
-        """Convert an injected monotonic deadline to an event-loop duration."""
-        return deadline - self.ports.clock() / 1e9
-
     def event(self, state: str) -> None:
         """Publish a bounded category without unit identifiers or payloads."""
-        log_event(_LOG, "scope.state", state=state, ordinal=self.record.ordinal)
+        reporting._state(state, self.record.ordinal)
 
     def error(self, stage: str, exc: BaseException) -> None:
         """Log only the stage and exception class to protect payloads."""
         category = type(exc).__name__
-        log_event(_LOG, "scope.error", stage=stage, category=category)
+        reporting._failure(stage, category)
         issue = f"{stage}: {category}"
         if issue not in self.record.errors:
             self.record = dc.replace(self.record, errors=(*self.record.errors, issue))
@@ -288,25 +280,8 @@ class _Receipt:
     def save(self) -> bool:
         """Record OSError and return False to veto consent if publication fails."""
         try:
-            self.ports.publish(self.path, self.record)
+            self.files.publish(self.path, self.record)
         except OSError as exc:
             self.error("receipt", exc)
             return False
         return True
-
-    def close_capture(self, stack: contextlib.ExitStack) -> None:
-        """Close the capture stack without masking pending cancellation."""
-        try:
-            stack.close()
-        except OSError as exc:
-            self.error("capture close", exc)
-            self.save()  # Report closure errors without masking cancellation.
-
-    def write_capture(self, line: OutputLine) -> None:
-        """Write and flush one tagged output line independently of observers."""
-        if self.capture:
-            try:
-                self.capture.write(f"{line.stream} {line.text}\n")
-                self.capture.flush()
-            except OSError as exc:
-                self.error("capture", exc)

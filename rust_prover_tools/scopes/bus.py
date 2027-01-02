@@ -29,6 +29,38 @@ _ROOT = "/org/freedesktop/systemd1"
 _SERVICE = "org.freedesktop.systemd1"
 
 
+class Wire(typ.Protocol):
+    """Operations addressed exclusively to the pinned bus owner."""
+
+    async def lookup(self, unit: str) -> str | None:
+        """Check ownership without loading. Owner loss invalidates the bus.
+
+        Raises
+        ------
+        ConnectionError
+            Lost owner or invalid reply.
+        RuntimeError
+            Manager error other than confirmed absence.
+        """
+
+    async def inspect(self, unit: str) -> Snapshot:
+        """Read both property sets after the same ownership check.
+
+        Raises
+        ------
+        ConnectionError
+            Lost owner, absent unit or invalid reply.
+        RuntimeError
+            Manager rejected the request.
+        """
+
+    async def send(self, method: str, unit: str) -> None:
+        """Transmit one manager request without retry."""
+
+    def close(self) -> None:
+        """Disconnect the bus."""
+
+
 def _invalid() -> typ.Never:
     """Reject ambiguous replies and owner changes."""
     log_event(logging.getLogger(__name__), "scope.bus", state="invalid")
@@ -127,7 +159,7 @@ class Bus:
             _invalid()
 
     async def lookup(self, unit: str) -> str | None:
-        """Never load the unit. An owner mismatch invalidates this bus."""
+        """Check ownership without loading. See Wire.lookup for failure modes."""
         await self._check()
         return await self._call("GetUnit", unit)
 
@@ -137,7 +169,7 @@ class Bus:
         await self._call(method, unit)
 
     async def inspect(self, unit: str) -> Snapshot:
-        """Translate unit identity separately from scope-specific settings."""
+        """Translate both property sets. See Wire.inspect for failure modes."""
         path = await self.lookup(unit)
         if not path:
             _invalid()

@@ -26,6 +26,7 @@ from rust_prover_tools.supervision.launch_command import (
     LaunchEnvironment,
 )
 
+from .test_evidence import _events
 from .test_library import install_wire, invocation
 from .test_lifecycle import POLICY, attempt, install
 
@@ -42,11 +43,7 @@ def test_private_events(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> Non
     assert result.stops.request is Request.EVIDENCE, "missing explicit stop reason"
     assert not result.interrupted, "evidence stop became cancellation"
     assert script.calls.count("StopUnit") == 1, "wrong stop count"
-    events: list[dict[str, object]] = [
-        typ.cast("dict[str, object]", row.event_data)
-        for row in caplog.records
-        if hasattr(row, "event_data")
-    ]
+    events = _events(caplog)
     assert {
         "scope.run.start",
         "scope.run.complete",
@@ -141,7 +138,8 @@ def test_priority(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str) -
     inputs = launcher._PriorityInputs(
         lambda: 0, lambda: launcher._capable(status), lambda: limit
     )
-    ports = lifecycle._Ports(priority=inputs)
+    ports = lifecycle._Ports()
+    ports.runtime.priority = inputs
     helper = tmp_path / "helper.py"
     source = Path(lifecycle.launcher.__file__).with_name("helper.py")
     effect = "raise PermissionError" if event == "lost" else "pass"
@@ -189,7 +187,9 @@ def test_coordinator_uses_private_prepare_clock(tmp_path: Path) -> None:
     script = install("oom")
     ports = script.ports
     inputs = storage._Inputs(lambda: 987000, lambda n: "a" * n, lambda: "boot")
-    ports.prepare = lambda item, policy: storage.prepare(item, policy, _inputs=inputs)
+    ports.files.prepare = lambda item, policy: storage.prepare(
+        item, policy, _inputs=inputs
+    )
     record = asyncio.run(script.run(attempt(tmp_path)))
     assert (record.started_us, record.boot, record.unit, record.token) == (
         987,
@@ -238,6 +238,6 @@ def test_journal_collect_preserves_concurrent_output_error(tmp_path: Path) -> No
         script.callback(mock.Mock(stream="stdout", text="late line"))
         return record
 
-    ports.collect = collect
+    ports.runtime.collect = collect
     result = asyncio.run(script.run(attempt(tmp_path), observer=observer))
     assert "observer: ValueError" in result.errors, "concurrent output error was lost"

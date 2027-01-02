@@ -11,6 +11,7 @@ import pytest
 from rust_prover_tools.scopes import lifecycle, storage
 from rust_prover_tools.scopes.decisions import Cause, Request
 
+from .test_evidence import _events
 from .test_lifecycle import Script, attempt, install
 
 if typ.TYPE_CHECKING:
@@ -93,7 +94,7 @@ def test_watchdog_order(tmp_path: Path, order: str) -> None:
         script.calls.append("watchdog")
         return Request.WATCHDOG
 
-    script.ports.collect = collect
+    script.ports.runtime.collect = collect
     record = asyncio.run(script.run(attempt(tmp_path), cancellation=request))
     assert record.escalated, "terminal read lost live escalation"
     assert record.journal == ("kill",), "lost bounded live evidence"
@@ -115,13 +116,15 @@ def test_watchdog_order(tmp_path: Path, order: str) -> None:
     assert events == expected_events, f"wrong stop/observation order for {order}"
 
 
-def test_overlapping_recovery(tmp_path: Path) -> None:
+def test_overlapping_recovery(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """Wait for the first publication before loading a competing recovery.
 
     Parameters
     ----------
     tmp_path : Path
         Private attempt directory parent shared by both recoveries.
+    caplog : pytest.LogCaptureFixture
+        Observe the single recovery operation.
     """
     from unittest import mock
 
@@ -133,7 +136,7 @@ def test_overlapping_recovery(tmp_path: Path) -> None:
     first.identity = (record.unit, record.token)
     second = install("restart")
     load = mock.Mock(wraps=storage.load)
-    second.ports.load = load
+    second.ports.files.load = load
 
     async def overlap() -> None:
         """Hold the first owner at lookup while the second requests recovery."""
@@ -149,4 +152,10 @@ def test_overlapping_recovery(tmp_path: Path) -> None:
         assert storage.load(path) == owner.result(), "terminal receipt changed"
         assert not second.calls, "replayed manager operations"
 
-    asyncio.run(overlap())
+    with caplog.at_level("DEBUG"):
+        asyncio.run(overlap())
+    events = _events(caplog)
+    names = [e.get("event") for e in events]
+    assert names.count("scope.recover.start") == 1, "duplicate recovery"
+    assert names.count("scope.recover.complete") == 1, "missing settlement"
+    assert record.token not in repr(events), "recovery exposed the token"

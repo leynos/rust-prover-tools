@@ -14,7 +14,7 @@ import pytest
 
 from rust_prover_tools.scopes import storage
 
-from .test_evidence import RECORD
+from .test_evidence import RECORD, _events
 
 
 class TestReceiptStorage:
@@ -78,3 +78,55 @@ class TestReceiptStorage:
         assert storage.load(path) == expected, "reader observed a torn generation"
         assert list(tmp_path.iterdir()) == [path], "temporary record leaked"
         assert path.stat().st_mode & 0o077 == 0, "receipt is not private"
+
+
+def test_read_only_receipt(tmp_path: Path) -> None:
+    """Load a published generation without changing its inode or contents.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory for the single private generation.
+    """
+    path = tmp_path / "scope.json"
+    storage.publish(path, RECORD)
+    original = path.stat()
+    with mock.patch.object(storage, "publish") as publish:
+        assert storage.load(path) == RECORD, "receipt changed"
+    publish.assert_not_called()
+    assert path.stat().st_ino == original.st_ino, "receipt replaced"
+    assert path.stat().st_mtime_ns == original.st_mtime_ns, "receipt modified"
+
+
+def test_capture_diagnostics(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Check capture failures and redacted events independently of the launcher.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Directory for failed capture evidence.
+    caplog : pytest.LogCaptureFixture
+        Structured event sink.
+    """
+    import contextlib
+
+    from rust_prover_tools.scopes.ports import _Files
+
+    receipt = storage._Receipt(tmp_path / "scope.json", RECORD, _Files())
+    stream = mock.MagicMock()
+    stream.write.side_effect = OSError("private")
+    stream.__exit__.side_effect = OSError("private")
+    stack = contextlib.ExitStack()
+    receipt.capture.stream = stack.enter_context(stream)
+    stream.__enter__.return_value.write.side_effect = OSError("private")
+    with caplog.at_level("DEBUG"):
+        receipt.event("launch")
+        receipt.capture.write(mock.Mock(text="private", stream="stdout"), receipt)
+        receipt.capture.close(stack, receipt)
+    assert storage.load(receipt.path).errors == (
+        "capture: OSError",
+        "capture close: OSError",
+    )
+    events = _events(caplog)
+    assert {e.get("event") for e in events} >= {"scope.state", "scope.error"}
+    assert "private" not in repr(events), "leaked output"

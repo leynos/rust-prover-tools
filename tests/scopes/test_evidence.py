@@ -69,7 +69,9 @@ def test_attribution() -> None:
     """Keep a prior watchdog primary even with a later runtime and kill."""
     earlier = dc.replace(RECORD, stops=RECORD.stops.observe(Request.WATCHDOG))
     lines = [_line(), _line(MESSAGE=KILL)]
-    result = journal.filter_lines(earlier, lines)
+    with mock.patch.object(journal, "run_command") as runner:
+        result = journal.filter_lines(earlier, lines)
+        runner.assert_not_called()
     assert result.journal == (RUNTIME, KILL), "missing relevant records"
     assert result.stops == earlier.stops, "runtime replaced a prior stop"
     assert result.escalated, "missing explicit kill"
@@ -78,16 +80,27 @@ def test_attribution() -> None:
     assert not runtime.escalated, "deadline inferred a kill"
 
 
+def _events(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
+    """Select structured event data without formatting raw log messages."""
+    return [
+        typ.cast("dict[str, object]", row.event_data)
+        for row in caplog.records
+        if hasattr(row, "event_data")
+    ]
+
+
 @pytest.mark.parametrize(
     "state", ["absent", "complete", "unreadable", "truncated", "failed"]
 )
-def test_probe(state: str) -> None:
+def test_probe(state: str, caplog: pytest.LogCaptureFixture) -> None:
     """Require a bounded command and preserve the original verdict.
 
     Parameters
     ----------
     state : str
         Expected evidence quality.
+    caplog : pytest.LogCaptureFixture
+        Observe the bounded journal state event.
     """
 
     def fake(spec: CommandSpec) -> CommandResult:
@@ -105,7 +118,14 @@ def test_probe(state: str) -> None:
             spec.on_line(cuprum.LineEvent("stdout", 0.1, "x" * 100_000))
         return CommandResult(stdout="", stderr="", exit_code=int(state == "failed"))
 
-    result = asyncio.run(journal.collect(RECORD, _runner=fake))
+    with caplog.at_level("DEBUG"):
+        result = asyncio.run(journal.collect(RECORD, _runner=fake))
+    events = _events(caplog)
+    assert any(
+        e.get("event") == "scope.journal" and e.get("state") == result.journal_state
+        for e in events
+    )
+    assert RECORD.unit not in repr(events), "unit leaked into journal events"
     if state == "failed":
         assert result.stops.cause is None, "failed query attributed a stop"
         state = "unreadable"
@@ -196,11 +216,13 @@ def test_runtime_before_kill_burst(lookup: str) -> None:
 def test_decision_queries(tmp_path: Path) -> None:
     """Budget and progress queries never publish or dispatch manager actions."""
     publish = mock.Mock()
-    ports = lifecycle._Ports(clock=lambda: 2_000_000_000, publish=publish)
+    ports = lifecycle._Ports()
+    ports.files.clock = lambda: 2_000_000_000
+    ports.files.publish = publish
     held = mock.Mock()
-    receipt = lifecycle._Receipt(tmp_path, RECORD, ports)
-    run = lifecycle._Run(receipt, held=held)
-    assert receipt.remaining(7) == 5, "deadline ignored the injected clock"
+    receipt = lifecycle._Receipt(tmp_path, RECORD, ports.files)
+    run = lifecycle._Run(receipt, ports.runtime, held=held)
+    assert ports.files.remaining(7) == 5, "deadline ignored the injected clock"
     assert receipt.progress().known == bool(RECORD.invocation), "wrong identity"
     assert run._runtime() > 0, "missing runtime allowance"
     assert run.receipt.record.outcome == RECORD.outcome, "query changed the outcome"
