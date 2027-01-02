@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses as dc
+import os
 import typing as typ
 from pathlib import Path
 from unittest import mock
@@ -182,6 +183,7 @@ def test_controls_isolated(tmp_path: Path, sample: str | None) -> None:
     ), "controller or memory evidence changed"
 
 
+@pytest.mark.skipif(not hasattr(os, "O_DIRECTORY"), reason="Directory sync")
 def test_coordinator_uses_private_prepare_clock(tmp_path: Path) -> None:
     """Use deterministic identity and boot inputs through a real coordinator."""
     script = install("oom")
@@ -203,6 +205,8 @@ def test_coordinator_uses_private_prepare_clock(tmp_path: Path) -> None:
 
 def test_priority_inputs() -> None:
     """Reject insufficient process authority through the private priority seam."""
+    pytest.importorskip("resource")
+
     from rust_prover_tools.scopes import launcher
 
     inputs = launcher._PriorityInputs(

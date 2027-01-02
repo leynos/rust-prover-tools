@@ -497,6 +497,10 @@ host receipt and cannot qualify by simulation.
       across the three affected modules. This checks selection on Linux and
       does not establish native Darwin support. All 397 focused cases passed
       on Linux.
+- [x] 2027-01-02 UTC. Withheld `os.O_DIRECTORY` and `resource` during the
+      non-Linux simulation. Both affected tests failed before the repair.
+      Capability checks left six passing and 27 skipped after it. Native
+      Windows remains unverified. All 397 focused Linux cases still passed.
 
 ## Surprises & discoveries
 
@@ -1125,14 +1129,17 @@ private interfaces in tests first produced 26 failures. All 397 focused cases
 then passed, including explicit checks of read-only queries, capture failures
 and recovery and journal diagnostics.
 
-Against `a4bc554`, production uses 2,822 lines, scope tests 3,201, the
-publication test 27 and fixture scripts and Makefile 208. The total is 6,258 of
-8,000 lines, an increase of 259 since approval. Documentation uses 406 of 650
+Against `a4bc554`, production uses 2,822 lines, scope tests 3,205, the
+publication test 27 and fixture scripts and Makefile 208. The total is 6,262 of
+8,000 lines, an increase of 263 since approval. Documentation uses 406 of 650
 lines and configuration 14 of 300. Reusing the watchdog histories, recovery
 script and bounded journal reader avoided a second backend or test harness. No
 new dependencies were required.
 
 ## Revision note
+
+2027-01-02. Added four lines to check for directory sync and resource support
+with existing pytest helpers. No new dependencies or platform adapters.
 
 2027-01-02. Corrected the prior total to 6,242 including the seven lines
 omitted in the previous breakdown. Sharing the Linux marker added 16 net lines
