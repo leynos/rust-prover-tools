@@ -1,7 +1,6 @@
 # Deliver the shared systemd scope library backend (2.2.1)
 
-Status: BLOCKED. EP-M0 through EP-M3 implemented. Review needs a budget
-decision.
+Status: APPROVED. EP-M0 through EP-M3 implemented. Review repairs remain open.
 
 ## Purpose / big picture
 
@@ -448,10 +447,11 @@ all ExecPlans. Count executable hunks including tests as code, manifest and
 lock data as configuration, and prose as documentation. Include generated
 changes. No transfers between categories.
 
-- Code allows 6,000 lines in total. The original 3,600 lines for implementation,
+- Code allows 8,000 lines in total. The original 3,600 lines for implementation,
   fixtures and tests plus 900 for fault and recovery cases remain the baseline.
   The owner authorized 600 more lines at `99c1209` and a further 900 at
-  `02d2add` for review repairs.
+  `02d2add` for review repairs. On 2027-01-02 the owner authorized another
+  2,000 lines at `aae2827`, superseding the proposed 6,400-line ceiling.
 - Configuration allows 100 lines for dependency and test settings plus 200
   for lock resolution.
 - Documentation allows 500 lines for design and guides plus 150 for the
@@ -486,7 +486,9 @@ host receipt and cannot qualify by simulation.
       documentation repairs. Verified all 394 focused cases.
 - [x] 2026-12-23 UTC. Replayed onto the Ruff update and aligned rule names.
 - [x] 2026-12-23 UTC. Separated receipt and manager authority at `4634fba`.
-- [ ] 2026-12-24 UTC. Obtain approval for the remaining review repairs below.
+- [x] 2027-01-02 UTC. Owner approved an 8,000-line cumulative code ceiling.
+- [ ] Repair concurrent recovery, live evidence and Linux test coverage, then
+      reconcile the remaining review checks and rerun validation.
 
 ## Surprises & discoveries
 
@@ -1054,16 +1056,52 @@ Reconcile the
 for receipt and port responsibilities, query effects, event coverage and ADR
 layout. Preserve private injection and the disposable rootless Podman boundary.
 
-Against `2fa279c`, production uses 2,849 lines, tests 2,942 and other code 208,
+Against `2fa279c`, production uses 2,716 lines, tests 3,075 and other code 208,
 totalling 5,999 of 6,000. Documentation uses 388 of 650 and configuration 14 of
-300. Only one code line remains. Removing existing regression coverage to fund
-concurrency tests would undermine acceptance. Request 6,400 code lines,
-reserving up to 200 additional lines for recovery and contention tests, 100 for
-bounded live evidence and platform coverage, and 100 for architecture and query
-checks. Reuse the receipt, existing scripted manager and journal fixtures. All
-other limits remain unchanged. No exception has been assumed.
+300. The one remaining code line triggered the budget stop. The initial
+request for 6,400 lines was superseded by the decision below.
+
+### Authorized budget exception on 2027-01-02
+
+The owner raised the code ceiling from 6,000 to **8,000 lines**. This clears
+the budget stop. The scope, dependency approvals, rootless Podman boundary,
+other budgets and stop conditions remain unchanged.
+
+At checkpoint `aae2827`, the diff against `2fa279c` consumed 5,999 lines. The
+exception leaves **2,001 lines available**. None of the increase has been
+spent. The figures below count additions and deletions once across the branch
+diff, so successive revisions of a line do not inflate the total.
+
+| Code area                 | Lines | Purpose                                                                             |
+| ------------------------- | ----: | ----------------------------------------------------------------------------------- |
+| Production library        | 2,716 | Policy, launch consent, manager ownership, evidence, settlement and recovery        |
+| Scope tests and snapshots | 3,048 | Scripted faults, decision cases, restart histories and isolated real-manager probes |
+| Existing publication test | 27    | Correct the draft-publication oracle                                                |
+| Fixture scripts and image | 199   | Rootless provisioning, isolation checks, cleanup and offline failure tests          |
+| Makefile                  | 9     | Explicit integration targets                                                        |
+| Total                     | 5,999 | 2,001 lines remain                                                                  |
+
+Documentation remains at 388 of 650 lines and configuration at 14 of 300. The
+ExecPlan itself is excluded.
+
+We reused the supervision command and output types, the bounded command runner
+and dbus-next for the wire protocol. One receipt projects into the same outcome
+model for live and recovered attempts. The scripted manager serves launch,
+cancellation and restart tests. One parameterized decision table checks all 240
+cases and their receipt projections. The existing recovery subprocess also
+checks import isolation. The two integration targets share the Podman fixture
+and use Make, uv and pytest.
+
+The private ports replaced global file and process patches. Removing the
+file-open forwarder and duplicate publication methods helped reduce the private
+injection repair from 5,999 to 5,995 cumulative lines. Separating receipt state
+from manager authority then cost four net lines. Keep the remaining allowance
+for demonstrated review needs and their regressions.
 
 ## Revision note
+
+2027-01-02. Recorded the authorized 8,000-line ceiling, expenditure and reuse
+decisions. The open review findings still require validation.
 
 2026-12-24. Recorded the Ruff reconciliation, receipt split and budget stop
 after the new formal review. Approval of the implementation remains in force.
