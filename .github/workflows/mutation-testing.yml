@@ -20,6 +20,7 @@ jobs:
       id-token: write # OIDC workflow-source resolution
     uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
     with:
+      extra-args: "rust_prover_tools.kani_snapshot.producer.asset_names.*"
       # Flat package layout: mutable source lives directly under
       # rust_prover_tools/, so change detection watches that prefix and
       # no path prefix is stripped for module-glob translation.
