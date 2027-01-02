@@ -1098,6 +1098,16 @@ injection repair from 5,999 to 5,995 cumulative lines. Separating receipt state
 from manager authority then cost four net lines. Keep the remaining allowance
 for demonstrated review needs and their regressions.
 
+### Review repairs on the current target
+
+On 2027-01-02 all 28 commits replayed from `2fa279c` onto `a4bc554` without
+conflicts. The resulting tree matched the independent Git merge tree. The new
+locked environment includes Cuprum 0.2.0b3. The competing recovery test
+observed a premature load and all three watchdog histories lost a live kill.
+After adding directory locking and retaining one bounded positive sample, 395
+focused tests passed. Applied the Linux guard to review tests and moved the
+ownership ADR under `docs/adrs`. The real-manager boundary is unchanged.
+
 ## Revision note
 
 2027-01-02. Recorded the authorized 8,000-line ceiling, expenditure and reuse

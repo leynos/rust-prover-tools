@@ -104,6 +104,13 @@ when the recorded identity matches. It never replays launch, stop, or reset
 after ownership becomes unknown. Keep unresolved receipts for operator
 inspection.
 
+Recovery holds an advisory lock on the stable attempt directory from load
+through final publication. Locking the replaced receipt inode would leave later
+callers free to race on its successor. Non-blocking attempts yield to the event
+loop for up to 30 seconds. Cancellation releases the lock after shielded
+settlement. Live and terminal reads share one evidence merge that retains a
+positive kill sample without combining overlapping extracts.
+
 The reporter emits
 [structured events](developers-guide.md#shared-systemd-scope-backend) for live
 diagnosis. Only the synced receipt and its adjacent dispatch markers survive a

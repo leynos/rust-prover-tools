@@ -2,9 +2,14 @@
 
 ## Status
 
-Accepted
+Accepted. One persistent user-manager reference owns each selected proof
+invocation through bounded settlement and identity-checked recovery.
 
-## Context
+## Date
+
+2026-12-21.
+
+## Context and problem statement
 
 A proof process can outlive its launcher while systemd applies a runtime limit
 or stop grace to its scope. The reporter must retain evidence and avoid

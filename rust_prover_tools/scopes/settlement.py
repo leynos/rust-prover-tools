@@ -60,13 +60,7 @@ async def _harvest(
 async def _collect_journal(receipt: _Receipt) -> None:
     """Merge observations into the live receipt after a concurrent drain."""
     result = await receipt.ports.collect(receipt.record)
-    receipt.record = dc.replace(
-        receipt.record,
-        journal=result.journal,
-        journal_state=result.journal_state,
-        stops=result.stops,
-        escalated=result.escalated,
-    )
+    receipt.merge_journal(result)
 
 
 async def _reset(receipt: _Receipt, held: manager.Held) -> None:

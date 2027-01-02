@@ -23,7 +23,7 @@ from .execution import drive as _drive
 from .execution import shield as _shield
 from .models import Callbacks, ScopeEvidence
 from .ports import _Ports
-from .storage import _Receipt
+from .storage import _Receipt, _recovery_lock
 
 if typ.TYPE_CHECKING:
     from rust_prover_tools.supervision.models import OutputLine
@@ -104,7 +104,7 @@ class _Run:
         cutoff = self.receipt.ports.clock() // 1000
         live = await self.receipt.ports.collect(dc.replace(before, inactive_us=cutoff))
         stops = live.stops.observe(self.receipt.record.stops.request)
-        self.receipt.record = dc.replace(self.receipt.record, stops=stops)
+        self.receipt.merge_journal(dc.replace(live, stops=stops))
 
     async def finish(self) -> ScopeEvidence:
         """Revoke the hold, even when finalization fails."""
@@ -199,6 +199,8 @@ async def recover_scope(receipt: Path) -> ScopeEvidence:
     ------
     OSError, ValueError
         The receipt is unreadable or has an invalid schema.
+    TimeoutError
+        Another recovery holds the attempt directory lock for 30 seconds.
     KeyError, TypeError
         A required field is missing or the receipt shape is incompatible.
     asyncio.CancelledError
@@ -209,12 +211,13 @@ async def recover_scope(receipt: Path) -> ScopeEvidence:
 
 async def _recover_scope(ports: _Ports, receipt: Path) -> ScopeEvidence:
     """Use one environment throughout reconciliation."""
-    record = ports.load(receipt)
-    if record.cleaned:
-        return record
-    run = _Run(_Receipt(receipt, record, ports), recovering=True)
-    with operation_span(_LOG, "scope.recover"):
-        return await _shield(run, _recover(run))
+    async with _recovery_lock(receipt):
+        record = ports.load(receipt)
+        if record.cleaned:
+            return record
+        run = _Run(_Receipt(receipt, record, ports), recovering=True)
+        with operation_span(_LOG, "scope.recover"):
+            return await _shield(run, _recover(run))
 
 
 async def _recover(run: _Run) -> ScopeEvidence:

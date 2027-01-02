@@ -5,6 +5,8 @@ The lifecycle uses exclusive dispatch markers to avoid destructive replay.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import dataclasses as dc
 import json
 import logging
@@ -17,7 +19,6 @@ from pathlib import Path
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
-    import contextlib
 
     from rust_prover_tools.supervision.models import OutputLine
 
@@ -216,6 +217,26 @@ def reserve(path: Path, operation: str) -> bool:
     return True
 
 
+@contextlib.asynccontextmanager
+async def _recovery_lock(path: Path) -> cabc.AsyncGenerator[None]:
+    """Serialize readers on the stable attempt directory across atomic renames."""
+    import fcntl
+
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        async with asyncio.timeout(30):
+            while True:
+                try:
+                    fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    await asyncio.sleep(0.05)
+                else:
+                    break
+        yield
+    finally:
+        os.close(directory)
+
+
 @dc.dataclass
 class _Receipt:
     """Bind the receipt path, live record and optional capture stream."""
@@ -224,6 +245,22 @@ class _Receipt:
     record: ScopeEvidence
     ports: _Ports
     capture: typ.TextIO | None = dc.field(default=None, init=False)
+
+    def merge_journal(self, result: ScopeEvidence) -> None:
+        """Keep a bounded positive kill sample across later incomplete reads."""
+        current = self.record
+        # Retain one complete extract rather than concatenating overlapping reads.
+        keep = current.escalated and not result.escalated
+        state = result.journal_state
+        if keep and state in {"complete", "absent"}:
+            state = "truncated"
+        self.record = dc.replace(
+            current,
+            stops=result.stops,
+            escalated=current.escalated or result.escalated,
+            journal=current.journal if keep else result.journal,
+            journal_state=state,
+        )
 
     def progress(self) -> Progress:
         """Project the latest durable identity and submission knowledge."""

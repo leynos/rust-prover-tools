@@ -743,7 +743,7 @@ Keep span identifiers out of metric labels. Never add unit tokens, paths,
 arguments, environment values or proof output to these fields.
 
 See the [scope backend design](systemd-scope-backend.md) and its
-[ownership decision](adr-0001-systemd-scope-ownership.md) for the trust
+[ownership decision](adrs/adr-0001-systemd-scope-ownership.md) for the trust
 boundary and recovery contract.
 
 ## Docstring coverage

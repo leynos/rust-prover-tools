@@ -181,6 +181,7 @@ async def collect(
     """
     if not record.inactive_us or not record.boot:
         return record
+    record = dc.replace(record, escalated=False, journal=())
     result = dc.replace(record, journal_state="unreadable")
     # Keep the last successful read. Caller cancellation still propagates.
     logger = logging.getLogger(__name__)

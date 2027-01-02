@@ -1310,6 +1310,12 @@ work. The receipt records `Request.CANCEL` unless an earlier request already
 exists. If the original reporter loses evidence before consent, it records
 `Request.EVIDENCE` when stopping the waiting helper.
 
+Concurrent recovery calls for one attempt wait up to 30 seconds for an
+exclusive directory lock before reading the receipt. If a call raises
+`TimeoutError` while waiting, leave the directory intact and retry after the
+other recovery finishes. A later journal read that misses an observed kill
+keeps the earlier bounded sample. Check `journal_state` for gaps.
+
 Recovery checks the same unit token and invocation before stopping or resetting
 a loaded unit. Unknown manager ownership leaves the receipt unresolved. Keep
 the entire attempt directory in place. The exclusive `stop.requested` and

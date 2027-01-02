@@ -74,7 +74,14 @@ def test_watchdog_order(tmp_path: Path, order: str) -> None:
         await asyncio.sleep(0)
         script.calls.append("observation:" + script.state)
         visible = order != "watchdog" or script.state == "inactive"
-        return dc.replace(record, stops=record.stops.observe(runtime=visible))
+        live = script.state != "inactive"
+        return dc.replace(
+            record,
+            stops=record.stops.observe(runtime=visible),
+            escalated=live,
+            journal=("kill",) if live else (),
+            journal_state="complete" if live else "unreadable",
+        )
 
     def request() -> bool | Request:
         """Delay the watchdog one turn for the runtime-first history."""
@@ -88,6 +95,9 @@ def test_watchdog_order(tmp_path: Path, order: str) -> None:
 
     script.ports.collect = collect
     record = asyncio.run(script.run(attempt(tmp_path), cancellation=request))
+    assert record.escalated, "terminal read lost live escalation"
+    assert record.journal == ("kill",), "lost bounded live evidence"
+    assert record.journal_state == "unreadable", "terminal failure hidden"
     expected = Cause.WATCHDOG if order == "watchdog" else Cause.RUNTIME
     assert record.stops.cause == expected, "incorrect first cause"
     assert record.stops.request == Request.WATCHDOG, "lost the local request"
@@ -103,3 +113,40 @@ def test_watchdog_order(tmp_path: Path, order: str) -> None:
         "observation:inactive",
     ]
     assert events == expected_events, f"wrong stop/observation order for {order}"
+
+
+def test_overlapping_recovery(tmp_path: Path) -> None:
+    """Wait for the first publication before loading a competing recovery.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Private attempt directory parent shared by both recoveries.
+    """
+    from unittest import mock
+
+    first = install("recover")
+    item = attempt(tmp_path)
+    record = asyncio.run(first.run(item, cancellation=lambda: True))
+    path = item.directory / "scope.json"
+    storage.publish(path, dc.replace(record, cleaned=False, submitted=True))
+    first.identity = (record.unit, record.token)
+    second = install("restart")
+    load = mock.Mock(wraps=storage.load)
+    second.ports.load = load
+
+    async def overlap() -> None:
+        """Hold the first owner at lookup while the second requests recovery."""
+        async with asyncio.timeout(3), asyncio.TaskGroup() as group:
+            owner = group.create_task(lifecycle._recover_scope(first.ports, path))
+            await first.gate.wait()
+            waiter = group.create_task(lifecycle._recover_scope(second.ports, path))
+            await asyncio.sleep(0)
+            first.proceed.set()
+            load.assert_not_called()
+        assert owner.result().cleaned, "first recovery did not settle"
+        assert waiter.result() == owner.result(), "stale recovery replaced evidence"
+        assert storage.load(path) == owner.result(), "terminal receipt changed"
+        assert not second.calls, "replayed manager operations"
+
+    asyncio.run(overlap())

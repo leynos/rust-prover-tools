@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses as dc
+import sys
 import typing as typ
 from pathlib import Path
 from unittest import mock
@@ -27,6 +28,8 @@ from rust_prover_tools.supervision.launch_command import (
 
 from .test_library import install_wire, invocation
 from .test_lifecycle import POLICY, attempt, install
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux helper")
 
 
 def test_private_events(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
