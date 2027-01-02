@@ -491,6 +491,12 @@ host receipt and cannot qualify by simulation.
       Linux tests and corrected ADR layout in `116a266`. Full gates passed.
 - [x] 2027-01-02 UTC. Separated file and runtime dependencies, extracted
       capture and event reporting, and checked query effects.
+- [x] 2027-01-02 UTC. Narrowed Linux guards after review of `a5a0984`.
+      A simulated Darwin collection exposed both missing and excessive skips.
+      With a shared per-test marker, eight portable cases passed and 25 skipped
+      across the three affected modules. This checks selection on Linux and
+      does not establish native Darwin support. All 397 focused cases passed
+      on Linux.
 
 ## Surprises & discoveries
 
@@ -1119,14 +1125,18 @@ private interfaces in tests first produced 26 failures. All 397 focused cases
 then passed, including explicit checks of read-only queries, capture failures
 and recovery and journal diagnostics.
 
-Against `a4bc554`, production uses 2,822 lines, scope tests 3,185, the
-publication test 27 and fixture scripts and Makefile 208. The total is 6,235 of
-8,000 lines, an increase of 236 since approval. Documentation uses 406 of 650
+Against `a4bc554`, production uses 2,822 lines, scope tests 3,201, the
+publication test 27 and fixture scripts and Makefile 208. The total is 6,258 of
+8,000 lines, an increase of 259 since approval. Documentation uses 406 of 650
 lines and configuration 14 of 300. Reusing the watchdog histories, recovery
 script and bounded journal reader avoided a second backend or test harness. No
 new dependencies were required.
 
 ## Revision note
+
+2027-01-02. Corrected the prior total to 6,242 including the seven lines
+omitted in the previous breakdown. Sharing the Linux marker added 16 net lines
+across three suites. No production code changed in this repair.
 
 2027-01-02. Recorded the recovery and journal fixes, the private port split and
 the supporting validation on the updated base.

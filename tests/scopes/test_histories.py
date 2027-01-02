@@ -12,7 +12,7 @@ from rust_prover_tools.scopes import lifecycle, storage
 from rust_prover_tools.scopes.decisions import Cause, Request
 
 from .test_evidence import _events
-from .test_lifecycle import Script, attempt, install
+from .test_lifecycle import Script, attempt, install, requires_linux
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -21,6 +21,7 @@ if typ.TYPE_CHECKING:
 
 
 @pytest.mark.parametrize("method", ["StopUnit", "ResetFailedUnit"])
+@requires_linux
 def test_restart_after_dispatch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str
 ) -> None:
@@ -66,6 +67,7 @@ def test_restart_after_dispatch(
 
 
 @pytest.mark.parametrize("order", ["runtime", "tie", "watchdog"])
+@requires_linux
 def test_watchdog_order(tmp_path: Path, order: str) -> None:
     """Compare live and terminal observations across the watchdog boundary."""
     script = install("monitor")
@@ -116,6 +118,7 @@ def test_watchdog_order(tmp_path: Path, order: str) -> None:
     assert events == expected_events, f"wrong stop/observation order for {order}"
 
 
+@requires_linux
 def test_overlapping_recovery(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """Wait for the first publication before loading a competing recovery.
 

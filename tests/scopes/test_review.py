@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses as dc
-import sys
 import typing as typ
 from pathlib import Path
 from unittest import mock
@@ -28,11 +27,10 @@ from rust_prover_tools.supervision.launch_command import (
 
 from .test_evidence import _events
 from .test_library import install_wire, invocation
-from .test_lifecycle import POLICY, attempt, install
-
-pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux helper")
+from .test_lifecycle import POLICY, attempt, install, requires_linux
 
 
+@requires_linux
 def test_private_events(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """Live diagnostics expose bounded state and category fields only."""
     script = install("observer")
@@ -106,6 +104,7 @@ def test_scope_attempt_rejects_invalid_values(tmp_path: Path) -> None:
         values_view["VERUS_Z3_PATH"] = "forbidden"
 
 
+@requires_linux
 def test_evidence_reason_roundtrip(tmp_path: Path) -> None:
     """Persist evidence intent independently of a prior manager runtime cause."""
     from rust_prover_tools.scopes import Stops, Verifier
@@ -126,6 +125,7 @@ def test_evidence_reason_roundtrip(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("event", ["denied", "lost", "retained", "limit", "unlimited"])
+@requires_linux
 def test_priority(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str) -> None:
     """Only a successful helper priority check may release the payload."""
     item = invocation(tmp_path, monkeypatch, "kani", event)
@@ -214,6 +214,7 @@ def test_priority_inputs() -> None:
     launcher._priority(dc.replace(POLICY, nice=-1), _inputs=inputs)
 
 
+@requires_linux
 def test_coordinator_oom_attribution(tmp_path: Path) -> None:
     """Preserve manager OOM through lifecycle settlement and public evidence."""
     script = install("oom")
@@ -224,6 +225,7 @@ def test_coordinator_oom_attribution(tmp_path: Path) -> None:
     assert record.outcome.primary is Primary.OOM, "wrong primary outcome"
 
 
+@requires_linux
 def test_journal_collect_preserves_concurrent_output_error(tmp_path: Path) -> None:
     """Keep an observer error recorded when journal collection returns stale data."""
     script = install("oom")

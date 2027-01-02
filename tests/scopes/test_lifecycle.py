@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses as dc
+import sys
 import typing as typ
 from unittest import mock
 
@@ -177,9 +178,13 @@ def install(event: str) -> Script:
     return script
 
 
+requires_linux = pytest.mark.skipif(sys.platform != "linux", reason="Linux boot ID")
+
+
 class TestLifecycle:
     """Exercise consent, interruption and recovery through internal ports."""
 
+    @requires_linux
     def test_cancel_before_submission(self, tmp_path: Path) -> None:
         """A pre-existing cancellation must prevent submission."""
         item = attempt(tmp_path)
@@ -200,6 +205,7 @@ class TestLifecycle:
             asyncio.run(run_scoped(item, POLICY))
 
     @pytest.mark.parametrize("event", ["during", "after"])
+    @requires_linux
     def test_repeat_cancel(self, tmp_path: Path, event: str) -> None:
         """Caller cancellation is propagated only after owned settlement."""
         script = install(event)
@@ -227,6 +233,7 @@ class TestLifecycle:
         )
 
     @pytest.mark.parametrize("event", ["late", "observer", "capture"])
+    @requires_linux
     def test_fault(self, tmp_path: Path, event: str) -> None:
         """Lost submission and live output failures must still stop and reap."""
         script = install(event)
@@ -254,6 +261,7 @@ class TestLifecycle:
             assert "release" not in script.calls, "late consent"
             assert script.calls.index("RefUnit") >= 2, "early absence trusted"
 
+    @requires_linux
     def test_reset_and_stale_recovery(self, tmp_path: Path) -> None:
         """Harvest before failed reset and avoid stopping a replacement."""
         script = install("reset")
@@ -275,6 +283,7 @@ class TestLifecycle:
         assert "StopUnit" not in script.calls, "foreign stop"
         assert "ResetFailedUnit" not in script.calls, "foreign reset"
 
+    @requires_linux
     def test_cancel_recovery(self, tmp_path: Path) -> None:
         """Finish the matching active scope before propagating caller cancellation."""
         script = install("recover")
@@ -304,6 +313,7 @@ class TestLifecycle:
             "drop the reference on cancellation"
         )
 
+    @requires_linux
     def test_failed_start_receipt(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -331,6 +341,7 @@ class TestLifecycle:
             "lost setup evidence"
         )
 
+    @requires_linux
     def test_descendant_outlives_launcher(self, tmp_path: Path) -> None:
         """Keep the live monitor until the scope empties even after launcher exit.
 
