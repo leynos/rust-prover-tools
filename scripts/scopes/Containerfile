@@ -1,0 +1,12 @@
+FROM quay.io/rockylinux/rockylinux@sha256:827d37bc128288ccf160ee318bb3cb92d591164cb217e92f8bc61e3982ae1834
+RUN dnf -y --setopt=install_weak_deps=False install systemd systemd-pam dbus dbus-broker shadow-utils \
+    && dnf clean all && useradd -u 1000 -G systemd-journal fixture \
+    && rm -f /etc/machine-id /var/lib/dbus/machine-id && touch /etc/machine-id
+COPY uv /usr/local/bin/uv
+WORKDIR /probe
+COPY pyproject.toml uv.lock ./
+ENV UV_PYTHON_INSTALL_DIR=/opt/python
+RUN uv sync --locked --no-install-project --python 3.14 --managed-python && uv cache clean
+RUN mkdir tests
+STOPSIGNAL SIGRTMIN+3
+CMD ["/usr/lib/systemd/systemd"]

@@ -30,6 +30,7 @@ from hypothesis.stateful import (
 
 from rust_prover_tools.errors import ProverToolError
 from rust_prover_tools.kani_snapshot.publish import publish_release
+from rust_prover_tools.kani_snapshot.publish_observation import VisibilityWait
 from rust_prover_tools.kani_snapshot.release_policy import (
     ReleaseAction,
     ReleaseTransientError,
@@ -138,13 +139,20 @@ class PublicationMachine(RuleBasedStateMachine):
         """Run the real orchestration and check its verdict against the state."""
         expected_conflict = self._state_requires_conflict()
         pending_failures = self._pending_failures()
+        start = len(self.api.calls)
+        before = self.api.failures.get("create_draft:before", 0)
+        # The in-memory API advances by observations, independent of wall time.
+        wait = VisibilityWait(delay_seconds=0.0, sleep=lambda _: None)
         try:
-            decision = publish_release(self.request, self.api)
+            decision = publish_release(self.request, self.api, visibility=wait)
         except ReleaseTransientError:
             raise
         except ProverToolError as exc:
             if expected_conflict:
                 self.conflicted = True
+                return
+            if self.api.failures.get("create_draft:before", 0) < before:
+                self._require_create_refusal(exc, start)
                 return
             _require_retryable_failure(exc, pending_failures)
             return
@@ -155,6 +163,13 @@ class PublicationMachine(RuleBasedStateMachine):
             f"publication stopped at {decision.action}"
         )
         self.completed = True
+
+    def _require_create_refusal(self, error: ProverToolError, start: int) -> None:
+        """Accept only the bounded refusal witnessed by the visibility tests."""
+        calls = self.api.calls[start:]
+        assert calls.count("create_draft") == 1, "ambiguous create was retried"
+        assert not self.api.exists, "failed create unexpectedly landed"
+        assert "before reporting a release id" in str(error), "wrong refusal"
 
     @invariant()
     def publish_only_sees_the_exact_asset_set(self) -> None:
@@ -262,3 +277,13 @@ def _request(
 ) -> PublicationRequest:
     """Return a publication request whose local assets are exact."""
     return fixtures.request(tmp_path, validation_binding)
+
+
+def test_machine_accepts_unacknowledged_create(tmp_path: pathlib.Path) -> None:
+    """Require the generated oracle to recognise the duplicate-draft guard."""
+    machine = PublicationMachine(tmp_path)
+    machine.inject_failure("create_draft:before")
+    machine.drive_publication()
+    assert machine.api.calls.count("create_draft") == 1, "do not replay a create"
+    assert not machine.api.exists, "the injected failure preceded creation"
+    assert not machine.completed, "an ambiguous create is not a publication"
